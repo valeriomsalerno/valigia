@@ -551,6 +551,12 @@ class Trip(db.Model):
     shares = db.relationship(
         "TripShare", back_populates="trip", cascade="all, delete-orphan"
     )
+    # Bug reale trovato attivando il controllo dei riferimenti (v3.23.0):
+    # eliminando un viaggio, i luoghi del suo Calendario restavano nel
+    # database per sempre, riferiti a un viaggio che non esiste più.
+    day_locations = db.relationship(
+        "TripDayLocation", back_populates="trip", cascade="all, delete-orphan"
+    )
 
     @property
     def days(self) -> int:
@@ -1200,7 +1206,7 @@ class TripDayLocation(db.Model):
     # oggetti (vedi initDragReorder in dashboard.js).
     sort_order = db.Column(db.Integer, default=0, nullable=False)
 
-    trip = db.relationship("Trip")
+    trip = db.relationship("Trip", back_populates="day_locations")
 
     def __repr__(self):
         return f"<TripDayLocation trip={self.trip_id} day={self.day} place={self.place_name!r}>"
@@ -1263,3 +1269,17 @@ def _protect_frozen_history(session, flush_context, instances):
                     vq.item_variant = None
                 else:
                     session.delete(vq)
+            # Calendario: le assegnazioni "questo modello, quel giorno".
+            # Prima della v3.23.0 restavano nel database riferite a un
+            # modello inesistente (bug reale, emerso attivando il
+            # controllo dei riferimenti tra tabelle).
+            if obj.id is not None:
+                for a in TripItemDayAssignment.query.filter_by(item_variant_id=obj.id).all():
+                    if a in session.deleted:
+                        continue
+                    if a.trip_item is not None and a.trip_item.is_frozen:
+                        if a.snap_label is None:
+                            a.snap_label = a.live_label()
+                        a.item_variant = None
+                    else:
+                        session.delete(a)

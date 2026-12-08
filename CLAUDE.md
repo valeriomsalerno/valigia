@@ -29,6 +29,10 @@ node tests/manual_js_checks/verify_stepper_and_offline_queue.js
   modelli di un `TripItem` usa `ti.display_*`, `ti.has_variants`,
   `ti.variant_summary()` — mai `ti.item.*` (in un viaggio concluso
   `ti.item` può essere `None` e i dati giusti sono l'istantanea).
+- **Riferimenti tra tabelle**: SQLite li fa rispettare (v3.23.0). Un
+  modello nuovo con un riferimento obbligatorio vuole un `cascade` sul
+  genitore; una migrazione che ricostruisce una tabella segue
+  `_rebuild_from_model` (mai rinominare la tabella vecchia).
 - **Viaggi conclusi** (`Trip.is_frozen`): ogni nuova azione che modifica
   quantità o valigie deve rifiutarsi su un viaggio congelato.
 - **Collaboratori**: ciò che elenca o conta dati di un viaggio filtra su

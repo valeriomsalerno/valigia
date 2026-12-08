@@ -146,6 +146,11 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
         # trip_luggage_id, bloccando OGNI nuovo inserimento con
         # "NOT NULL constraint failed: trip_item_qty.trip_bag_id" —
         # impediva di aprire un viaggio o crearne uno nuovo.
+        # (Si libera prima la coppia oggetto/valigia: dalla v3.23.0 la
+        # tabella ricostruita ha anche il vincolo "una riga sola per
+        # oggetto e valigia" dichiarato dal modello.)
+        TripItemQty.query.filter_by(trip_item_id=trip_item.id, trip_luggage_id=trip_luggages[0].id).delete()
+        db.session.commit()
         new_qty = TripItemQty(trip_item_id=trip_item.id, trip_luggage_id=trip_luggages[0].id, quantity=0)
         db.session.add(new_qty)
         db.session.commit()  # non deve sollevare IntegrityError

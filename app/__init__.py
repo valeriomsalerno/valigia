@@ -114,6 +114,7 @@ def create_app(config_name: str | None = None) -> Flask:
     # exists" (visto succedere davvero con --workers 2, vedi CONTEXT.md).
     with app.app_context():
         _init_database_with_lock(app)
+        _enable_foreign_keys_if_safe(app)
 
     return app
 
@@ -292,6 +293,50 @@ def _configure_sqlite_for_concurrency(app: Flask) -> None:
             cursor.execute("PRAGMA journal_mode=WAL")
             cursor.execute("PRAGMA busy_timeout=5000")
             cursor.close()
+
+        # Controllo dei riferimenti tra tabelle (v3.23.0): in SQLite è
+        # spento finché non lo si chiede, connessione per connessione.
+        # Si imposta a ogni "checkout" (quando una connessione esce dal
+        # pool, quindi sempre FUORI da una transazione: dentro, questo
+        # PRAGMA viene ignorato in silenzio) e non una volta sola alla
+        # connessione, perché deve poter restare SPENTO durante le
+        # migrazioni — che ricostruiscono tabelle — e accendersi subito
+        # dopo senza dover chiudere le connessioni (con il database in
+        # memoria dei test, chiuderle vorrebbe dire perderlo).
+        @event.listens_for(db.engine, "checkout")
+        def _set_foreign_keys(dbapi_connection, connection_record, connection_proxy):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=" + ("ON" if app.config.get("SQLITE_FOREIGN_KEYS") else "OFF"))
+            cursor.close()
+
+
+def _enable_foreign_keys_if_safe(app: Flask) -> None:
+    """
+    Accende il controllo dei riferimenti tra tabelle SOLO se questo
+    database è in ordine (vedi migrations.foreign_keys_blockers): acceso
+    su un database con resti di vecchie versioni, bloccherebbe operazioni
+    normali — es. eliminare un viaggio a cui punta ancora una riga di una
+    tabella che l'app non usa più da anni. In quel caso resta spento,
+    come è sempre stato, e il motivo finisce nel log.
+    """
+    app.config["SQLITE_FOREIGN_KEYS"] = False
+    if not app.config.get("SQLALCHEMY_DATABASE_URI", "").startswith("sqlite:"):
+        return
+    if os.environ.get("VALIGIA_CONTROLLO_RIFERIMENTI", "1").strip().lower() in ("0", "false", "no"):
+        app.logger.warning("Controllo dei riferimenti tra tabelle: spento (VALIGIA_CONTROLLO_RIFERIMENTI=0).")
+        return
+
+    from app.migrations import foreign_keys_blockers
+
+    with db.engine.connect() as conn:
+        blockers = foreign_keys_blockers(conn)
+    if blockers:
+        app.logger.warning(
+            "Controllo dei riferimenti tra tabelle: NON attivato. Motivi: %s", "; ".join(blockers)
+        )
+        return
+    app.config["SQLITE_FOREIGN_KEYS"] = True
+    db.session.remove()  # la connessione usata fin qui era uscita dal pool col controllo spento
 
 
 def _register_api_friendly_auth_errors(app: Flask) -> None:

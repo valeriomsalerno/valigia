@@ -2007,10 +2007,16 @@ def test_migration_v15_removes_orphaned_variant_quantities(app):
         # stato lasciato da un'eliminazione avvenuta prima della
         # correzione, quando non esisteva ancora il cascade).
         from app.extensions import db as _db
+        # Dalla v3.23.0 il database rifiuta una riga così: per ricreare
+        # lo stato di allora va spento il controllo dei riferimenti.
+        from flask import current_app as _app
+        _app.config["SQLITE_FOREIGN_KEYS"] = False
+        ids = {"ti": ti.id, "v": variant.id}
+        _db.session.remove()
         _db.session.execute(_db.text(
             "INSERT INTO trip_item_variant_qty (trip_item_id, item_variant_id, trip_luggage_id, quantity) "
             "VALUES (:ti, :v, 999999, 3)"
-        ), {"ti": ti.id, "v": variant.id})
+        ), ids)
         _db.session.commit()
         assert TripItemVariantQty.query.filter_by(trip_luggage_id=999999).count() == 1
 
@@ -2093,6 +2099,11 @@ def test_migration_v16_removes_orphaned_variant_quantities_by_deleted_variant(ap
         tl = trip.trip_luggages[0]
 
         from app.extensions import db as _db
+        # Dalla v3.23.0 il database rifiuta una riga così: per ricreare
+        # lo stato di allora va spento il controllo dei riferimenti.
+        from flask import current_app as _app
+        _app.config["SQLITE_FOREIGN_KEYS"] = False
+        _db.session.remove()
         _db.session.execute(_db.text(
             "INSERT INTO trip_item_variant_qty (trip_item_id, item_variant_id, trip_luggage_id, quantity) "
             "VALUES (:ti, 999999, :tl, 5)"
