@@ -353,13 +353,17 @@ def trip_stats(trip: Trip, user: User) -> dict:
 
     totale = len(trip_items)
     conservati = sum(1 for ti in trip_items if ti.status == "conservato")
+    da_indossare = sum(1 for ti in trip_items if ti.status == "da_indossare")
     da_comprare = sum(1 for ti in trip_items if ti.status == "da_comprare")
     da_preparare = sum(1 for ti in trip_items if ti.status == "da_preparare")
     non_necessari = sum(1 for ti in trip_items if ti.status == "non_necessario")
     unita_mancanti = sum(ti.missing_qty for ti in trip_items)
 
     necessari = totale - non_necessari
-    percentuale_pronta = round((conservati / necessari) * 100) if necessari else 0
+    # "Da indossare" È pronto (l'obiettivo è raggiunto, solo non tramite
+    # qualcosa messo in valigia) — conta anch'esso ai fini della
+    # percentuale di completamento, insieme a "conservato".
+    percentuale_pronta = round(((conservati + da_indossare) / necessari) * 100) if necessari else 0
 
     luggages = []
     for tl in user_trip_luggages(trip, user):
@@ -417,6 +421,7 @@ def trip_stats(trip: Trip, user: User) -> dict:
     return {
         "totale": totale,
         "conservati": conservati,
+        "da_indossare": da_indossare,
         "da_comprare": da_comprare,
         "da_preparare": da_preparare,
         "non_necessari": non_necessari,
@@ -429,6 +434,7 @@ def trip_stats(trip: Trip, user: User) -> dict:
 
 STATUS_LABELS = {
     "conservato": "In valigia",
+    "da_indossare": "Da indossare",
     "da_comprare": "Da comprare",
     "da_preparare": "Da preparare",
     "non_necessario": "Non necessario",
@@ -529,3 +535,140 @@ def fetch_trip_cover_image(destination: str, search_terms: str | None = None) ->
             except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
                 continue
     return None
+
+
+# --- Luogo e meteo per un giorno del viaggio (sezione Calendario) ----------
+# Open-Meteo (open-meteo.com): API meteo e di geocodifica gratuite, senza
+# chiave né registrazione — vedi CONTEXT.md per i dettagli e i limiti.
+_OPEN_METEO_TIMEOUT_SECONDS = 5
+WEATHER_CACHE_MAX_AGE_HOURS = 3
+# Oltre questo orizzonte, Open-Meteo non ha previsioni: niente da
+# richiedere (evita chiamate inutili all'API per un giorno troppo lontano).
+WEATHER_FORECAST_HORIZON_DAYS = 16
+
+
+def geocode_place(query: str) -> list[dict]:
+    """
+    Cerca un luogo per nome (Open-Meteo Geocoding API) — fino a 5
+    risultati, ciascuno {name, admin1, country, latitude, longitude}.
+    Non solleva mai eccezioni: lista vuota se non trova nulla o l'API
+    non risponde.
+    """
+    query = (query or "").strip()
+    if len(query) < 2:
+        return []
+    url = (
+        "https://geocoding-api.open-meteo.com/v1/search"
+        f"?name={urllib.parse.quote(query)}&count=5&language=it&format=json"
+    )
+    req = urllib.request.Request(url, headers=_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=_OPEN_METEO_TIMEOUT_SECONDS) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
+        return []
+
+    results = []
+    for r in data.get("results", []) or []:
+        results.append({
+            "name": r.get("name", ""),
+            "admin1": r.get("admin1", ""),
+            "country": r.get("country", ""),
+            "latitude": r.get("latitude"),
+            "longitude": r.get("longitude"),
+        })
+    return results
+
+
+def fetch_weather_forecast(latitude: float, longitude: float, target_date) -> dict | None:
+    """
+    Previsione ora per ora PER UN GIORNO SPECIFICO (Open-Meteo Forecast
+    API): probabilità di pioggia, temperatura percepita, indice UV —
+    le tre grandezze richieste esplicitamente. None se il giorno è
+    fuori dall'orizzonte di previsione (WEATHER_FORECAST_HORIZON_DAYS),
+    o se l'API non risponde (mai un'eccezione).
+
+    Ritorna {"hourly": [{"hour": "14:00", "precipitation_probability":
+    int, "apparent_temperature": float, "uv_index": float}, ...],
+    "uv_index_max": float, "apparent_temperature_min": float,
+    "apparent_temperature_max": float}.
+    """
+    from datetime import date as date_cls, timedelta
+
+    today = date_cls.today()
+    if target_date < today or target_date > today + timedelta(days=WEATHER_FORECAST_HORIZON_DAYS):
+        return None
+
+    url = (
+        "https://api.open-meteo.com/v1/forecast"
+        f"?latitude={latitude}&longitude={longitude}"
+        "&hourly=precipitation_probability,apparent_temperature,uv_index"
+        f"&start_date={target_date.isoformat()}&end_date={target_date.isoformat()}"
+        "&timezone=auto"
+    )
+    req = urllib.request.Request(url, headers=_HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=_OPEN_METEO_TIMEOUT_SECONDS) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
+        return None
+
+    hourly = data.get("hourly", {})
+    times = hourly.get("time", [])
+    precip = hourly.get("precipitation_probability", [])
+    feels = hourly.get("apparent_temperature", [])
+    uv = hourly.get("uv_index", [])
+    if not times:
+        return None
+
+    rows = []
+    for i, t in enumerate(times):
+        rows.append({
+            "hour": t[-5:],  # "2026-09-20T14:00" -> "14:00"
+            "precipitation_probability": precip[i] if i < len(precip) else None,
+            "apparent_temperature": feels[i] if i < len(feels) else None,
+            "uv_index": uv[i] if i < len(uv) else None,
+        })
+
+    feels_values = [r["apparent_temperature"] for r in rows if r["apparent_temperature"] is not None]
+    uv_values = [r["uv_index"] for r in rows if r["uv_index"] is not None]
+
+    return {
+        "hourly": rows,
+        "uv_index_max": max(uv_values) if uv_values else None,
+        "apparent_temperature_min": min(feels_values) if feels_values else None,
+        "apparent_temperature_max": max(feels_values) if feels_values else None,
+    }
+
+
+def ensure_weather_cached(location) -> dict | None:
+    """
+    Ritorna le previsioni per `location` (un TripDayLocation),
+    richiedendole a Open-Meteo SOLO se mancanti o più vecchie di
+    WEATHER_CACHE_MAX_AGE_HOURS — non ad ogni apertura della pagina.
+    Aggiorna e salva `location` stessa (il chiamante deve fare
+    `db.session.commit()`, qui non lo facciamo per lasciare al
+    chiamante la scelta di raggruppare più modifiche in un solo commit).
+    None se il giorno è fuori dall'orizzonte di previsione o l'API non
+    risponde — in quel caso la cache ESISTENTE (anche se vecchia) resta
+    comunque preferibile a niente, quindi si ritorna quella se c'è.
+    """
+    from datetime import datetime
+
+    is_stale = (
+        location.weather_fetched_at is None
+        or (datetime.utcnow() - location.weather_fetched_at).total_seconds() > WEATHER_CACHE_MAX_AGE_HOURS * 3600
+    )
+    if is_stale:
+        fresh = fetch_weather_forecast(location.latitude, location.longitude, location.day)
+        if fresh is not None:
+            location.weather_json = json.dumps(fresh)
+            location.weather_fetched_at = datetime.utcnow()
+            return fresh
+        # L'API non ha risposto (o il giorno è fuori orizzonte): usa la
+        # cache esistente se c'è, invece di lasciare la pagina senza nulla.
+        if location.weather_json:
+            return json.loads(location.weather_json)
+        return None
+
+    return json.loads(location.weather_json) if location.weather_json else None

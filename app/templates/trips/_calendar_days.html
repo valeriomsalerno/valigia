@@ -1,0 +1,162 @@
+{% from "_macros.html" import item_icon_or_emoji %}
+
+{% if toast %}
+<div data-calendar-toast hidden>{{ toast }}</div>
+{% endif %}
+
+{% macro option_thumb(o) %}
+<div class="item-photo-thumb">
+  {% if o.variant and o.variant.has_photo %}
+  <img src="{{ url_for('catalog.variant_photo_file', item_id=o.trip_item.item.id, variant_id=o.variant.id) }}" alt="Foto di {{ o.variant.description }}" data-photo-zoom-trigger>
+  {% elif o.trip_item.item.has_photo %}
+  <img src="{{ url_for('catalog.item_photo_file', item_id=o.trip_item.item.id) }}" alt="Foto di {{ o.trip_item.item.name }}" data-photo-zoom-trigger>
+  {% elif o.trip_item.item.icon %}
+  {{ item_icon_or_emoji(o.trip_item.item.icon) }}
+  {% else %}
+  <i data-lucide="shirt" class="icon"></i>
+  {% endif %}
+</div>
+{% endmacro %}
+
+{% macro options_grid(options, trip) %}
+<div class="calendar-options-grid" style="margin-bottom:10px;">
+  {% for o in options %}
+  <label class="calendar-option-card">
+    <input type="checkbox" name="options" value="{{ o.key }}">
+    {{ option_thumb(o) }}
+    <div class="calendar-option-text">
+      <span>{{ o.label }}</span>
+      <small>{{ o.remaining }} disponibil{{ 'e' if o.remaining == 1 else 'i' }}</small>
+    </div>
+  </label>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% if not has_packed_items %}
+<div class="empty-state" style="margin-bottom:20px;">
+  <i data-lucide="package-open" class="icon"></i>
+  <h2>Ancora nessun oggetto in valigia</h2>
+  <p>Metti prima qualcosa in una valigia dal workspace del viaggio per poterlo assegnare a un giorno — nel frattempo puoi comunque impostare il luogo e vedere il meteo di ciascun giorno qui sotto.</p>
+</div>
+{% endif %}
+
+<div class="calendar-days stack-lg">
+  {% for d in days %}
+  <div class="card">
+    <h3 style="font-size:16px; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px;">
+      <i data-lucide="calendar" class="icon" style="color:var(--brass-600);"></i> {{ d.date | data_it_estesa }}
+    </h3>
+
+    {% if d.assigned %}
+    <div class="calendar-section-label"><i data-lucide="shirt" class="icon"></i> Per questo giorno</div>
+    <div class="stack-sm" style="margin-bottom:16px;">
+      {% for o in d.assigned %}
+      <div class="flex-between calendar-day-item">
+        <div class="flex gap-sm" style="align-items:center;">
+          {{ option_thumb(o) }}
+          <span>{{ o.label }}</span>
+        </div>
+        <form method="post" action="{{ url_for('trips.calendar_unassign', trip_id=trip.id) }}" data-calendar-ajax-form>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="trip_item_id" value="{{ o.trip_item.id }}">
+          {% if o.variant %}<input type="hidden" name="item_variant_id" value="{{ o.variant.id }}">{% endif %}
+          <input type="hidden" name="day" value="{{ d.date.isoformat() }}">
+          <button type="submit" class="btn btn-ghost btn-sm" title="Togli da questo giorno">
+            <i data-lucide="x" class="icon"></i>
+          </button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="text-sm text-muted" style="margin-bottom:16px;">
+      <i data-lucide="inbox" class="icon" style="width:14px;height:14px; vertical-align:-0.1em;"></i>
+      Nessun oggetto assegnato a questo giorno.
+    </p>
+    {% endif %}
+
+    {% if d.available_clothes %}
+    <div class="calendar-section-label"><i data-lucide="plus-circle" class="icon"></i> Aggiungi vestiti</div>
+    <form method="post" action="{{ url_for('trips.calendar_assign', trip_id=trip.id) }}" data-calendar-ajax-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="day" value="{{ d.date.isoformat() }}">
+      {{ options_grid(d.available_clothes, trip) }}
+      <button type="submit" class="btn btn-brass btn-sm"><i data-lucide="plus" class="icon"></i> Aggiungi selezionati</button>
+    </form>
+    {% endif %}
+
+    {% if d.available_other %}
+    <details class="calendar-other-objects">
+      <summary>Altri oggetti (non vestiti) — {{ d.available_other | length }}</summary>
+      <form method="post" action="{{ url_for('trips.calendar_assign', trip_id=trip.id) }}" data-calendar-ajax-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="day" value="{{ d.date.isoformat() }}">
+        {{ options_grid(d.available_other, trip) }}
+        <button type="submit" class="btn btn-brass btn-sm"><i data-lucide="plus" class="icon"></i> Aggiungi selezionati</button>
+      </form>
+    </details>
+    {% endif %}
+
+    <div class="calendar-day-weather">
+      <div class="calendar-section-label" style="margin-bottom:14px;"><i data-lucide="map-pin" class="icon"></i> Luoghi e meteo</div>
+      <div class="calendar-locations-list" data-locations-list data-day="{{ d.date.isoformat() }}">
+        {% for loc in d.locations %}
+        <div class="calendar-location-block" data-location-id="{{ loc.id }}">
+          <div class="flex-between" style="margin-bottom:10px;">
+            <span class="text-sm calendar-location-name">
+              {% if d.locations | length > 1 %}
+              <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true">
+                <i data-lucide="grip-vertical" class="icon"></i>
+              </span>
+              {% endif %}
+              <i data-lucide="map-pin" class="icon" style="width:14px;height:14px; color:var(--brass-600);"></i>
+              {{ loc.place_name }}
+            </span>
+            <form method="post" action="{{ url_for('trips.calendar_remove_location', trip_id=trip.id, location_id=loc.id) }}" data-calendar-ajax-form>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-ghost btn-sm calendar-remove-location-btn" title="Togli questo luogo">
+                <i data-lucide="trash-2" class="icon"></i> Rimuovi
+              </button>
+            </form>
+          </div>
+          {% if loc.weather %}
+          <div class="calendar-weather-summary">
+            <span title="Temperatura percepita">
+              <i data-lucide="thermometer" class="icon"></i>
+              {{ loc.weather.apparent_temperature_min | round(0, 'floor') | int }}°–{{ loc.weather.apparent_temperature_max | round(0, 'ceil') | int }}°
+            </span>
+            {% if loc.weather.uv_index_max is not none %}
+            <span title="Indice UV massimo"><i data-lucide="sun" class="icon"></i> UV {{ loc.weather.uv_index_max | round(1) }}</span>
+            {% endif %}
+          </div>
+          <div class="calendar-weather-hours">
+            {% for h in loc.weather.hourly %}
+            <div class="calendar-weather-hour" style="--rain-opacity:{{ 0.35 + (h.precipitation_probability or 0) / 100 * 0.65 }};">
+              <span class="hour">{{ h.hour }}</span>
+              <span class="feels">{{ h.apparent_temperature | round(0) | int if h.apparent_temperature is not none else '—' }}°</span>
+              <span class="rain"><i data-lucide="cloud-rain" class="icon"></i> {{ h.precipitation_probability if h.precipitation_probability is not none else '—' }}%</span>
+              <span class="uv"><i data-lucide="sun" class="icon"></i> {{ h.uv_index | round(1) if h.uv_index is not none else '—' }}</span>
+            </div>
+            {% endfor %}
+          </div>
+          {% elif d.within_forecast_horizon %}
+          <p class="text-sm text-muted">Previsioni non disponibili al momento — riprova più tardi.</p>
+          {% else %}
+          <p class="text-sm text-muted">Le previsioni si vedono a partire da 16 giorni prima di questa data.</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="calendar-location-search" data-calendar-location-search data-day="{{ d.date.isoformat() }}">
+        <div class="search-field">
+          <i data-lucide="map-pin" class="icon"></i>
+          <input type="text" placeholder="{{ 'Aggiungi un altro luogo…' if d.locations else 'Dove ti troverai questo giorno?' }}" data-location-query autocomplete="off">
+        </div>
+        <div class="calendar-location-results" data-location-results></div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>

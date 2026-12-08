@@ -516,6 +516,161 @@ def _migrate_to_v20(conn) -> None:
     _add_column(conn, "items", "icon", "VARCHAR(40)")
 
 
+def _migrate_to_v21(conn) -> None:
+    """
+    Crea trip_item_day_assignments: la sezione "Calendario" del
+    workspace di un viaggio (associa un oggetto già impacchettato a
+    uno o più giorni del viaggio — vedi TripItemDayAssignment in
+    models.py). Niente colonna quantity: la riga stessa, per la coppia
+    (trip_item_id, day), È l'informazione — lo stesso oggetto può
+    comparire in più giorni diversi (es. gli stessi jeans indossati
+    due volte), quindi niente vincolo che lo impedisca.
+    """
+    if _table_exists(conn, "trip_item_day_assignments"):
+        return
+    conn.execute(text(
+        "CREATE TABLE trip_item_day_assignments ("
+        "id INTEGER PRIMARY KEY, "
+        "trip_item_id INTEGER NOT NULL, "
+        "day DATE NOT NULL, "
+        "UNIQUE(trip_item_id, day)"
+        ")"
+    ))
+
+
+def _migrate_to_v22(conn) -> None:
+    """
+    Ricostruisce trip_item_day_assignments per aggiungere
+    item_variant_id (richiesta esplicita: "ogni elemento, se presenta
+    dei modelli, devo specificare quale") e sostituire il vecchio
+    vincolo UNIQUE(trip_item_id, day) con
+    UNIQUE(trip_item_id, day, item_variant_id) — stesso motivo di
+    _migrate_to_v14: SQLite non permette di modificare un vincolo con
+    ALTER TABLE, va ricreata la tabella da zero (_migrate_to_v21 era
+    già stata pubblicata quando è arrivata questa richiesta, quindi
+    non si può semplicemente riscriverla: chi l'ha già applicata
+    avrebbe uno schema vecchio che non verrebbe più toccato).
+    """
+    if not _table_exists(conn, "trip_item_day_assignments"):
+        return
+    cols = [r[1] for r in conn.execute(text("PRAGMA table_info(trip_item_day_assignments)")).fetchall()]
+    if "item_variant_id" in cols:
+        return
+
+    conn.execute(text("ALTER TABLE trip_item_day_assignments RENAME TO trip_item_day_assignments_old_v21"))
+    conn.execute(text(
+        "CREATE TABLE trip_item_day_assignments ("
+        "id INTEGER PRIMARY KEY, "
+        "trip_item_id INTEGER NOT NULL, "
+        "item_variant_id INTEGER, "
+        "day DATE NOT NULL, "
+        "UNIQUE(trip_item_id, day, item_variant_id)"
+        ")"
+    ))
+    conn.execute(text(
+        "INSERT INTO trip_item_day_assignments (id, trip_item_id, item_variant_id, day) "
+        "SELECT id, trip_item_id, NULL, day FROM trip_item_day_assignments_old_v21"
+    ))
+    conn.execute(text("DROP TABLE trip_item_day_assignments_old_v21"))
+
+
+def _migrate_to_v23(conn) -> None:
+    """
+    Crea trip_day_locations: il luogo (e le previsioni meteo, tenute in
+    cache) associato a un giorno del viaggio — sezione "Calendario"
+    (richiesta esplicita). A livello di VIAGGIO, non di singolo
+    utente: vedi il docstring di TripDayLocation in models.py.
+    """
+    if _table_exists(conn, "trip_day_locations"):
+        return
+    conn.execute(text(
+        "CREATE TABLE trip_day_locations ("
+        "id INTEGER PRIMARY KEY, "
+        "trip_id INTEGER NOT NULL, "
+        "day DATE NOT NULL, "
+        "place_name VARCHAR(200) NOT NULL, "
+        "latitude FLOAT NOT NULL, "
+        "longitude FLOAT NOT NULL, "
+        "weather_json TEXT, "
+        "weather_fetched_at DATETIME, "
+        "UNIQUE(trip_id, day)"
+        ")"
+    ))
+
+
+def _migrate_to_v24(conn) -> None:
+    """
+    Due modifiche indipendenti, raggruppate in una sola migrazione
+    perché arrivate insieme nella stessa richiesta:
+
+    1. Ricostruisce trip_day_locations SENZA il vincolo UNIQUE(trip_id,
+       day) di _migrate_to_v23 — richiesta esplicita: "a volte capita
+       di andare in più città diverse... la possibilità di inserire
+       più luoghi nello stesso giorno". Stesso motivo/pattern di
+       _migrate_to_v14/_migrate_to_v22: SQLite non permette di
+       rimuovere un vincolo con ALTER TABLE, va ricreata la tabella.
+    2. Aggiunge is_clothing a categories (per la sezione "Calendario":
+       di default mostra solo i vestiti) — con un ripescaggio
+       automatico, una tantum, delle categorie già chiamate "vestiti"
+       o "abbigliamento" (case-insensitive): senza, chi aggiorna da
+       una versione precedente si ritroverebbe TUTTO nascosto nella
+       lista "altri oggetti" finché non spunta a mano la propria
+       categoria vestiti — un fastidio inutile quando è facile
+       indovinarla per chi la chiama nel modo ovvio.
+    """
+    if _table_exists(conn, "trip_day_locations"):
+        cols = [r[1] for r in conn.execute(text("PRAGMA table_info(trip_day_locations)")).fetchall()]
+        # Se la tabella esiste già SENZA vincolo UNIQUE non c'è modo
+        # diretto di verificarlo da PRAGMA table_info (i vincoli UNIQUE
+        # multi-colonna non compaiono lì) — usiamo schema_meta stesso
+        # come guardia: questa funzione gira una volta sola per
+        # definizione (vedi run_migrations), quindi è sicuro ricreare
+        # la tabella incondizionatamente qui, a patto di non
+        # richiamarla mai una seconda volta a mano.
+        conn.execute(text("ALTER TABLE trip_day_locations RENAME TO trip_day_locations_old_v23"))
+        conn.execute(text(
+            "CREATE TABLE trip_day_locations ("
+            "id INTEGER PRIMARY KEY, "
+            "trip_id INTEGER NOT NULL, "
+            "day DATE NOT NULL, "
+            "place_name VARCHAR(200) NOT NULL, "
+            "latitude FLOAT NOT NULL, "
+            "longitude FLOAT NOT NULL, "
+            "weather_json TEXT, "
+            "weather_fetched_at DATETIME"
+            ")"
+        ))
+        conn.execute(text(
+            "INSERT INTO trip_day_locations "
+            "(id, trip_id, day, place_name, latitude, longitude, weather_json, weather_fetched_at) "
+            "SELECT id, trip_id, day, place_name, latitude, longitude, weather_json, weather_fetched_at "
+            "FROM trip_day_locations_old_v23"
+        ))
+        conn.execute(text("DROP TABLE trip_day_locations_old_v23"))
+
+    _add_column(conn, "categories", "is_clothing", "BOOLEAN DEFAULT 0")
+    conn.execute(text(
+        "UPDATE categories SET is_clothing = 1 "
+        "WHERE LOWER(name) IN ('vestiti', 'abbigliamento', 'vestiario')"
+    ))
+
+
+def _migrate_to_v25(conn) -> None:
+    """
+    Aggiunge sort_order a trip_day_locations: ordine di visita tra più
+    luoghi dello stesso giorno (richiesta esplicita: "devo poter
+    ordinare i luoghi... se ne ho più di uno"). Ripescaggio: le righe
+    già esistenti prendono come sort_order iniziale il proprio id
+    (l'ordine di inserimento, che è quello con cui erano già mostrate
+    prima di questa colonna) — non tutte a 0, altrimenti l'ordine
+    attuale (per chi ha già più luoghi in un giorno) cambierebbe a
+    caso al primo salvataggio.
+    """
+    _add_column(conn, "trip_day_locations", "sort_order", "INTEGER DEFAULT 0")
+    if _table_exists(conn, "trip_day_locations"):
+        conn.execute(text("UPDATE trip_day_locations SET sort_order = id"))
+
+
 # Elenco ordinato delle migrazioni: indice 0 porta alla versione 1, ecc.
 _MIGRATIONS = [
     _migrate_to_v1,
@@ -538,6 +693,11 @@ _MIGRATIONS = [
     _migrate_to_v18,
     _migrate_to_v19,
     _migrate_to_v20,
+    _migrate_to_v21,
+    _migrate_to_v22,
+    _migrate_to_v23,
+    _migrate_to_v24,
+    _migrate_to_v25,
 ]
 
 

@@ -206,6 +206,13 @@ class Category(db.Model):
     # — di default tutto è privato, va scelto esplicitamente cosa rendere
     # pubblico. Non ha alcun effetto sull'uso normale dell'app.
     is_public = db.Column(db.Boolean, default=False, nullable=False)
+    # Spuntata dall'utente per gli oggetti che si indossano (vestiti):
+    # nella sezione "Calendario" del workspace di un viaggio, solo gli
+    # oggetti di una categoria così marcata compaiono di default tra
+    # quelli assegnabili a un giorno — richiesta esplicita ("mostriamo
+    # solo i vestiti di default: se devo selezionare altri oggetti,
+    # usiamo un elenco a parte"). Non ha alcun altro effetto altrove.
+    is_clothing = db.Column(db.Boolean, default=False, nullable=False)
 
     owner = db.relationship("User")
     items = db.relationship(
@@ -493,6 +500,11 @@ class Trip(db.Model):
         delta = (self.end_date - self.start_date).days
         return max(delta + 1, 1)
 
+    def date_range(self) -> list:
+        """Ogni data del viaggio, da start_date a end_date inclusi — usata dalla sezione "Calendario"."""
+        from datetime import timedelta
+        return [self.start_date + timedelta(days=i) for i in range(self.days)]
+
     @property
     def is_past(self) -> bool:
         return self.end_date < date.today()
@@ -678,11 +690,35 @@ class TripItem(db.Model):
     variant_quantities = db.relationship(
         "TripItemVariantQty", back_populates="trip_item", cascade="all, delete-orphan"
     )
+    day_assignments = db.relationship(
+        "TripItemDayAssignment", back_populates="trip_item", cascade="all, delete-orphan"
+    )
 
     @property
     def total_qty(self) -> int:
         """Somma nelle valigie (NON include le unità indossate direttamente, né i modelli — vedi variants_total_qty)."""
         return sum(q.quantity for q in self.quantities)
+
+    @property
+    def packed_luggage_types(self) -> set:
+        """
+        Le tipologie di valigia (Luggage.tipologia — "cabina"/"stiva"/
+        "zaino") in cui questo oggetto ha ALMENO un'unità impacchettata
+        (quantità > 0), sommando modelli e non. Usata SOLO per il
+        filtro client-side "mostra solo gli oggetti nelle valigie da
+        stiva/zaino/cabina" nel workspace di un viaggio (vedi
+        applyLuggageTypeFilterToRow in dashboard.js) — un oggetto senza
+        alcuna unità impacchettata (es. "da comprare") ha un insieme
+        vuoto, e sparisce non appena si attiva uno di quei filtri.
+        """
+        types = set()
+        for q in self.quantities:
+            if q.quantity > 0:
+                types.add(q.trip_luggage.luggage.tipologia)
+        for vq in self.variant_quantities:
+            if vq.quantity > 0:
+                types.add(vq.trip_luggage.luggage.tipologia)
+        return types
 
     @property
     def variants_total_qty(self) -> int:
@@ -761,12 +797,15 @@ class TripItem(db.Model):
         indossate direttamente (non più su un check manuale): priorità, in
         quest'ordine:
 
-            "da_comprare"    -> rosso  (missing_qty > 0: manca qualcosa da acquistare)
-            "non_necessario" -> grigio (nessun obiettivo impostato per questo viaggio)
-            "conservato"     -> verde  (valigie + indossato raggiungono già
-                                        l'obiettivo, o di più — vedi status_label
-                                        per distinguere "in valigia"/"da indossare")
-            "da_preparare"   -> giallo (obiettivo impostato, ma non ancora raggiunto)
+            "da_comprare"    -> rosso   (missing_qty > 0: manca qualcosa da acquistare)
+            "non_necessario" -> grigio  (nessun obiettivo impostato per questo viaggio)
+            "da_indossare"   -> azzurro (obiettivo raggiunto SOLO indossando — bug reale
+                                         segnalato: comparivano come "conservato"/verde
+                                         pur non essendo affatto "in valigia")
+            "conservato"     -> verde   (obiettivo raggiunto con qualcosa nella valigia,
+                                         eventualmente insieme a unità indossate — vedi
+                                         status_label per il dettaglio "misto")
+            "da_preparare"   -> giallo  (obiettivo impostato, ma non ancora raggiunto)
         """
         if self.missing_qty > 0:
             return "da_comprare"
@@ -774,23 +813,26 @@ class TripItem(db.Model):
         if target <= 0:
             return "non_necessario"
         if self.total_ready_qty >= target:
+            # "Pronto" arriva DEL TUTTO dall'indossato, niente in valigia
+            # (né come oggetto semplice né come modello) — non è "in
+            # valigia" in alcun senso, va escluso da quella ricerca.
+            if self.total_qty <= 0 and self.variants_total_qty <= 0 and self.indossato_qty > 0:
+                return "da_indossare"
             return "conservato"
         return "da_preparare"
 
     @property
     def status_label(self) -> str:
         """
-        Etichetta testuale dello stato. Per il verde ("conservato"),
-        distingue se il "pronto" viene da unità in valigia, indossate, o
-        entrambe — utile per sapere a colpo d'occhio se serve ancora
-        infilare qualcosa in borsa o se è già tutto sistemato/indossato.
+        Etichetta testuale dello stato. Per il verde ("conservato") MISTO
+        (parte in valigia, parte indossato), lo segnala esplicitamente —
+        il caso "tutto indossato" ha già il proprio stato "da_indossare"
+        (vedi sopra), quindi qui serve solo per il caso misto.
         """
         from app.utils import STATUS_LABELS
 
         if self.status == "conservato" and self.indossato_qty > 0:
-            if self.total_qty > 0:
-                return "In valigia / da indossare"
-            return "Da indossare"
+            return "In valigia / da indossare"
         return STATUS_LABELS[self.status]
 
     def __repr__(self):
@@ -848,6 +890,95 @@ class TripItemVariantQty(db.Model):
 
     def __repr__(self):
         return f"<TripItemVariantQty item={self.trip_item_id} variant={self.item_variant_id} qty={self.quantity}>"
+
+
+class TripItemDayAssignment(db.Model):
+    """
+    Associa un oggetto (impacchettato in una valigia) a UN giorno
+    specifico del viaggio — sezione "Calendario" del workspace
+    (richiesta esplicita: "voglio associare gli oggetti che sono nelle
+    valigie ai vari giorni di viaggio"). Non consuma quantità (a
+    differenza di TripItemQty): lo stesso oggetto può benissimo essere
+    assegnato a PIÙ giorni (es. gli stessi jeans indossati due giorni
+    diversi) — è una pianificazione di "cosa usare quando", non un
+    secondo inventario. Per questo niente `quantity` qui: la
+    presenza/assenza della riga è già tutta l'informazione che serve.
+
+    Se l'oggetto ha dei MODELLI (Item.has_variants), `item_variant_id`
+    indica QUALE modello si assegna a quel giorno (richiesta esplicita:
+    "ogni elemento, se presenta dei modelli, devo specificare quale") —
+    resta NULL per un oggetto senza modelli. ATTENZIONE: SQLite (come
+    lo standard SQL) considera due NULL sempre DIVERSI in un vincolo
+    UNIQUE, quindi per gli oggetti SENZA modelli il vincolo qui sotto
+    non basta da solo a impedire un doppione nello stesso giorno — la
+    deduplica per quel caso è a carico della route
+    (trips.calendar_assign), che controlla prima di inserire.
+    """
+
+    __tablename__ = "trip_item_day_assignments"
+    __table_args__ = (
+        db.UniqueConstraint("trip_item_id", "day", "item_variant_id", name="uq_tripitem_day_variant"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    trip_item_id = db.Column(db.Integer, db.ForeignKey("trip_items.id"), nullable=False)
+    item_variant_id = db.Column(db.Integer, db.ForeignKey("item_variants.id"), nullable=True)
+    day = db.Column(db.Date, nullable=False)
+
+    trip_item = db.relationship("TripItem", back_populates="day_assignments")
+    item_variant = db.relationship("ItemVariant")
+
+    def __repr__(self):
+        return f"<TripItemDayAssignment item={self.trip_item_id} variant={self.item_variant_id} day={self.day}>"
+
+
+class TripDayLocation(db.Model):
+    """
+    Un luogo in cui ci si troverà in un giorno specifico del viaggio —
+    sezione "Calendario" (richiesta esplicita: "aggiungi la possibilità
+    di selezionare un luogo in cui mi troverò nei vari giorni").
+    A LIVELLO DI VIAGGIO, non per utente (a differenza di TripItem/
+    TripItemDayAssignment): il meteo di un giorno non dipende da CHI
+    lo guarda, e i collaboratori di uno stesso viaggio sono
+    tipicamente nello stesso posto lo stesso giorno — un unico set di
+    luoghi condiviso evita N copie ridondanti (e potenzialmente in
+    contraddizione) della stessa informazione. Chiunque abbia accesso
+    al viaggio può aggiungerne o toglierne.
+
+    PIÙ righe per lo STESSO giorno sono ammesse (richiesta esplicita:
+    "a volte capita di andare in più città diverse... la possibilità
+    di inserire più luoghi nello stesso giorno, aggiungendoli uno ad
+    uno") — nessun vincolo UNIQUE su (trip_id, day): un giorno con più
+    tappe ha più righe, ciascuna con le proprie previsioni.
+
+    Le previsioni meteo (`weather_json`) vengono richieste a
+    Open-Meteo (api.open-meteo.com — gratuito, senza chiave, vedi
+    fetch_weather_forecast in utils.py) e tenute in cache qui, con
+    `weather_fetched_at`: rifatte solo se mancanti o troppo vecchie
+    (`WEATHER_CACHE_MAX_AGE` in utils.py), per non richiamare l'API
+    a ogni apertura della pagina.
+    """
+
+    __tablename__ = "trip_day_locations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    trip_id = db.Column(db.Integer, db.ForeignKey("trips.id"), nullable=False)
+    day = db.Column(db.Date, nullable=False)
+    place_name = db.Column(db.String(200), nullable=False)
+    latitude = db.Column(db.Float, nullable=False)
+    longitude = db.Column(db.Float, nullable=False)
+    weather_json = db.Column(db.Text, nullable=True)
+    weather_fetched_at = db.Column(db.DateTime, nullable=True)
+    # Ordine di visita tra PIÙ luoghi dello stesso giorno (richiesta
+    # esplicita: "devo poter ordinare i luoghi... se ne ho più di
+    # uno") — trascinabile, stesso meccanismo già usato per categorie/
+    # oggetti (vedi initDragReorder in dashboard.js).
+    sort_order = db.Column(db.Integer, default=0, nullable=False)
+
+    trip = db.relationship("Trip")
+
+    def __repr__(self):
+        return f"<TripDayLocation trip={self.trip_id} day={self.day} place={self.place_name!r}>"
 
 
 class SchemaMeta(db.Model):

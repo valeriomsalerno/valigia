@@ -8,17 +8,22 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.11.1 — 13 settembre 2026 — Icone Lab corrette, Safari e "Nome oggetto"
+## v3.18.0 — 17 settembre 2026 — "Da indossare" è un vero stato
 
-### Corretto: le icone "Lab" (es. luggage-cabin, shorts-boxer) non apparivano
+### Corretto: gli oggetti "da indossare" comparivano come "In valigia"
 
-Un errore nel modo in cui erano salvate internamente le 357 icone
-"Lab" impediva a Lucide di trovarle. Ora funzionano correttamente.
+Prima erano colorati di verde e inclusi nella ricerca "In valigia"
+pur non essendoci nulla nella valigia. Ora hanno un vero stato a
+parte, colorato di azzurro chiaro ovunque nel viaggio (righe, carta
+d'imbarco, storico di un oggetto), ed escluso dalla ricerca "In
+valigia".
 
-### Corretto: Safari suggeriva ancora "Compilazione automatica" su "Nome oggetto"
+### Corretto: il numero di modelli disponibili nel Calendario era sbagliato
 
-Il tentativo precedente non era sufficiente per Safari. Cambiato
-anche l'attributo che identifica il campo, oltre a rafforzare la
-disattivazione dei suggerimenti automatici della tastiera.
+Un oggetto con più modelli (es. una camicia in due colori) mostrava
+la quantità totale di tutti i modelli insieme, invece di quella
+specifica di ciascun modello — e restava selezionabile anche quando
+quello specifico modello non ne aveva più. Ora ogni modello ha la
+propria disponibilità, indipendente dagli altri.
 
-Vedi `CONTEXT.md`, sezione 4.46, per i dettagli tecnici completi.
+Vedi `CONTEXT.md`, sezione 4.54, per i dettagli tecnici completi.

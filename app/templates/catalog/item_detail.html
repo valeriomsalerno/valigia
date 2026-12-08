@@ -280,7 +280,7 @@
             <td>{{ h.trip.destination }}</td>
             <td class="text-muted" data-label="Periodo">{{ h.trip.start_date.strftime('%d/%m/%Y') }}<br>{{ h.trip.end_date.strftime('%d/%m/%Y') }}</td>
             <td data-label="Stato">
-              <span class="status-pill status-pill--{{ 'verde' if h.status == 'conservato' else ('rosso' if h.status == 'da_comprare' else ('giallo' if h.status == 'da_preparare' else 'grigio')) }}">
+              <span class="status-pill status-pill--{{ h.status | status_color }}">
                 {{ h.status_label }}
               </span>
             </td>

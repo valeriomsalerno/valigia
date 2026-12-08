@@ -38,7 +38,7 @@
       </div>
       <p class="text-muted text-sm">
         {{ trip.start_date | data_it }} → {{ trip.end_date | data_it }} · {{ trip.days }} giorni ·
-        {{ stats.percentuale_pronta }}% pronto ({{ stats.conservati }}/{{ stats.necessari }} tuoi oggetti, {{ stats.da_comprare }} da comprare)
+        {{ stats.percentuale_pronta }}% pronto ({{ stats.conservati + stats.da_indossare }}/{{ stats.necessari }} tuoi oggetti, {{ stats.da_comprare }} da comprare)
       </p>
     </div>
     <div class="flex gap-sm">

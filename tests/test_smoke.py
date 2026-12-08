@@ -12,6 +12,7 @@ modifica).
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -22,7 +23,7 @@ from app.extensions import db
 from app.models import (
     Category, Item, Trip, TripShare, User, UserRole, QuantityRule,
     Luggage, LuggageType, TripLuggage, TripItemQty, TripLuggageShare, TripItem,
-    ItemVariant, TripItemVariantQty,
+    ItemVariant, TripItemVariantQty, TripItemDayAssignment, TripDayLocation,
 )
 from app.utils import (
     compute_auto_quantity, sync_trip_items, ensure_default_trip_luggages,
@@ -760,10 +761,13 @@ def test_shopping_panel_fragment_reflects_live_state(app):
 
 def test_worn_item_counts_toward_target_with_correct_label(app):
     """
-    Nuova funzione: "indossato" è una QUANTITÀ (non un semplice sì/no) e
-    conta insieme alle quantità nelle valigie per raggiungere l'obiettivo.
-    L'etichetta distingue se il "pronto" viene da valigia, da indossato, o
-    da entrambi. "Da comprare" mantiene comunque la priorità più alta.
+    "Indossato" è una QUANTITÀ (non un semplice sì/no) e conta insieme
+    alle quantità nelle valigie per raggiungere l'obiettivo. Uno stato
+    a parte, "da_indossare" (azzurro), distingue il caso "pronto SOLO
+    indossando" da "conservato" (verde, richiede qualcosa nella
+    valigia) — richiesta esplicita: un oggetto così non va incluso
+    nella ricerca "In valigia". "Da comprare" mantiene comunque la
+    priorità più alta.
     """
     with app.app_context():
         admin = User.query.first()
@@ -782,14 +786,14 @@ def test_worn_item_counts_toward_target_with_correct_label(app):
         db.session.commit()
         assert ti.status == "non_necessario"
 
-        # Obiettivo 1, tutto indossato, niente in valigia -> "Da indossare".
+        # Obiettivo 1, tutto indossato, niente in valigia -> stato dedicato "da_indossare".
         ti.target_qty = 1
         db.session.commit()
-        assert ti.status == "conservato"
+        assert ti.status == "da_indossare"
         assert ti.status_label == "Da indossare"
         assert ti.is_overflowing is False
 
-        # Obiettivo 2: 1 indossato + 1 in valigia -> "In valigia / da indossare".
+        # Obiettivo 2: 1 indossato + 1 in valigia -> resta "conservato" (misto), con etichetta esplicita.
         ti.target_qty = 2
         tl = trip.trip_luggages[0]
         qty_row = next(q for q in ti.quantities if q.trip_luggage_id == tl.id)
@@ -831,7 +835,7 @@ def test_set_indossato_qty_via_api(app):
         payload = resp.get_json()
         assert payload["ok"] is True
         assert payload["indossato_qty"] == 2
-        assert payload["status"] == "conservato"
+        assert payload["status"] == "da_indossare"
 
         resp = client.post("/api/indossato", json={"trip_item_id": ti.id, "quantity": 0})
         assert resp.get_json()["indossato_qty"] == 0
@@ -3405,3 +3409,1078 @@ def test_worn_quantity_stepper_uses_user_icon(app):
     html = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
     assert '<span class="qty-label"><i data-lucide="user" class="icon" style="width:11px;height:11px;"></i></span>' in html
     assert '<span class="qty-label"><i data-lucide="shirt" class="icon" style="width:11px;height:11px;"></i></span>' not in html
+
+
+def test_workspace_status_pills_are_client_side_buttons_not_links(app):
+    """
+    Bug reale segnalato: le pillole di stato (In valigia/Da comprare/
+    ecc.) erano link a pagina intera — un giro completo al server ad
+    ogni click ("devono precaricarsi senza aggiornare tutta la pagina
+    ogni volta che si clicca"). Ora sono pulsanti, il server renderizza
+    SEMPRE tutti gli oggetti (indipendentemente da qualunque stato), e
+    il filtraggio è puramente client-side (vedi applyItemFilters in
+    dashboard.js). Passare "?stato=..." nell'URL non deve più
+    nascondere nulla lato server.
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        item = Item(owner_id=admin.id, name="Oggetto da comprare", category_id=cat.id)
+        db.session.add(item)
+        db.session.commit()
+        trip = _make_trip(admin, days=3)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).first()
+        ti.target_qty = 1
+        ti.missing_qty = 1  # forza lo stato a "da_comprare"
+        db.session.commit()
+        assert ti.status == "da_comprare"
+
+    # Anche filtrando (con il vecchio parametro, ora ignorato) su uno stato
+    html = client.get(f"/viaggi/{trip_id}?stato=conservato").data.decode("utf-8")
+    assert "Oggetto da comprare" in html
+    assert "<a class=\"status-pill" not in html
+    assert 'data-status-filter="conservato"' in html
+    assert 'data-status-filter="da_comprare"' in html
+    assert 'data-status="da_comprare"' in html  # attributo sulla riga, letto dal filtro JS
+
+
+def test_workspace_item_row_exposes_packed_luggage_types_for_filter(app):
+    """
+    Richiesta esplicita: filtro in tempo reale per vedere solo gli
+    oggetti nelle valigie da stiva/zaino/cabina. Ogni riga espone
+    Item.packed_luggage_types come attributo dati, letto dal filtro
+    JS — un oggetto impacchettato in una valigia "cabina" porta
+    data-luggage-types="cabina"; uno non ancora impacchettato da
+    nessuna parte ha l'attributo vuoto.
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        item = Item(owner_id=admin.id, name="Powerbank", category_id=cat.id)
+        db.session.add(item)
+        db.session.commit()
+        trip = _make_trip(admin, days=3)
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == "cabina")
+        qty_row = next(q for q in ti.quantities if q.trip_luggage_id == cabina_tl.id)
+        qty_row.quantity = 1
+        db.session.commit()
+
+        assert ti.packed_luggage_types == {"cabina"}
+        trip_id = trip.id
+
+    html = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+    assert 'data-luggage-types="cabina"' in html
+    assert 'data-luggage-type-filter="cabina"' in html
+    assert 'data-luggage-type-filter="stiva"' in html
+    assert 'data-luggage-type-filter="zaino"' in html
+
+
+def test_luggage_detail_panel_shows_contents_and_who_added_them(app):
+    """
+    Richiesta esplicita: cliccando su una valigia nel viaggio si deve
+    vedere quali oggetti ci sono e CHI li ha inseriti — cruciale per
+    una valigia CONDIVISA, dove il contenuto arriva da più
+    collaboratori. Verifica il frammento HTML del pannello (stesso
+    meccanismo fetch+overlay del dettaglio di un oggetto).
+    """
+    with app.app_context():
+        admin = User.query.first()
+        anna = User(username="anna", full_name="Anna", must_change_password=False)
+        anna.set_password("password123")
+        db.session.add(anna)
+        db.session.commit()
+        provision_new_user_defaults(anna)
+
+        trip = _make_trip(admin, days=3)
+        db.session.add(TripShare(trip_id=trip.id, user_id=anna.id))
+        db.session.commit()
+
+        admin_cabina = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        db.session.add(TripLuggageShare(trip_luggage_id=admin_cabina.id, shared_with_user_id=anna.id))
+        db.session.commit()
+
+        cat_admin = Category.query.filter_by(owner_id=admin.id).first()
+        admin_item = Item(owner_id=admin.id, name="Passaporto admin", category_id=cat_admin.id, weight_grams=50)
+        db.session.add(admin_item)
+        db.session.commit()
+        sync_trip_items(trip, admin)
+        admin_ti = next(t for t in trip.trip_items if t.item_id == admin_item.id and t.user_id == admin.id)
+        qty_row = next(q for q in admin_ti.quantities if q.trip_luggage_id == admin_cabina.id)
+        qty_row.quantity = 1
+
+        cat_anna = Category.query.filter_by(owner_id=anna.id).first()
+        anna_item = Item(owner_id=anna.id, name="Solo di Anna", category_id=cat_anna.id, weight_grams=500)
+        db.session.add(anna_item)
+        db.session.commit()
+        sync_trip_items(trip, anna)
+        anna_ti = next(t for t in trip.trip_items if t.item_id == anna_item.id and t.user_id == anna.id)
+        anna_qty_row = next(q for q in anna_ti.quantities if q.trip_luggage_id == admin_cabina.id)
+        anna_qty_row.quantity = 2
+        db.session.commit()
+
+        trip_id, luggage_id = trip.id, admin_cabina.id
+
+    # L'admin (proprietario della valigia) vede ENTRAMBI i contributi.
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    html = client.get(f"/viaggi/{trip_id}/valigia/{luggage_id}/dettaglio").data.decode("utf-8")
+    assert "Passaporto admin" in html
+    assert "Solo di Anna" in html
+    assert "Aggiunto da Anna" in html
+    assert "× 1" in html
+    assert "× 2" in html
+    assert "valigia condivisa" in html
+
+    # Anna (collaboratrice con cui è condivisa) vede lo stesso pannello.
+    client2 = app.test_client()
+    client2.post("/login", data={"username": "anna", "password": "password123"}, follow_redirects=True)
+    client2.post(
+        "/account/password",
+        data={"current_password": "password123", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    html2 = client2.get(f"/viaggi/{trip_id}/valigia/{luggage_id}/dettaglio").data.decode("utf-8")
+    assert "Passaporto admin" in html2
+    assert "Solo di Anna" in html2
+
+    # Un terzo utente, NON collaboratore di questo viaggio, non può vederlo.
+    with app.app_context():
+        estraneo = User(username="estraneo", full_name="Estraneo", must_change_password=False)
+        estraneo.set_password("password123")
+        db.session.add(estraneo)
+        db.session.commit()
+        provision_new_user_defaults(estraneo)
+    client3 = app.test_client()
+    client3.post("/login", data={"username": "estraneo", "password": "password123"}, follow_redirects=True)
+    client3.post(
+        "/account/password",
+        data={"current_password": "password123", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    resp3 = client3.get(f"/viaggi/{trip_id}/valigia/{luggage_id}/dettaglio")
+    assert resp3.status_code == 403
+
+
+def test_boarding_pass_luggage_row_is_clickable_with_trip_luggage_id(app):
+    """La riga valigia nella carta d'imbarco porta l'attributo dati che il pannello di dettaglio usa per aprirsi."""
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        cabina = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        cabina_id = cabina.id
+
+    html = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+    assert "data-luggage-detail-trigger" in html
+    assert f'data-trip-luggage-id="{cabina_id}"' in html
+
+
+def test_calendar_only_lists_packed_items_and_assign_unassign_works(app):
+    """
+    Richiesta esplicita: sezione "Calendario" per associare gli
+    oggetti già nelle valigie ai giorni del viaggio. Un oggetto NON
+    ancora impacchettato non compare come assegnabile; uno stesso
+    oggetto si può assegnare a PIÙ giorni (non consuma quantità).
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        packed = Item(owner_id=admin.id, name="Jeans impacchettati", category_id=cat.id)
+        unpacked = Item(owner_id=admin.id, name="Sciarpa non impacchettata", category_id=cat.id)
+        db.session.add_all([packed, unpacked])
+        db.session.commit()
+
+        trip = _make_trip(admin, days=3)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+
+        packed_ti = TripItem.query.filter_by(trip_id=trip.id, item_id=packed.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        qty_row = next(q for q in packed_ti.quantities if q.trip_luggage_id == cabina_tl.id)
+        qty_row.quantity = 2
+        db.session.commit()
+
+        packed_ti_id = packed_ti.id
+        packed_key = str(packed_ti_id)  # oggetto senza modelli: la chiave è solo l'id del TripItem
+        day1 = trip.start_date
+        day2 = trip.start_date + (trip.end_date - trip.start_date)
+        day1_str, day2_str = day1.isoformat(), day2.isoformat()
+
+    # Solo l'oggetto impacchettato compare tra quelli assegnabili.
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert "Jeans impacchettati" in html
+    assert "Sciarpa non impacchettata" not in html
+
+    # Lo si assegna a DUE giorni diversi (non consuma nulla).
+    r1 = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [packed_key], "day": day1_str}, follow_redirects=True)
+    assert r1.status_code == 200
+    r2 = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [packed_key], "day": day2_str}, follow_redirects=True)
+    assert r2.status_code == 200
+
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=packed_ti_id).count() == 2
+        # La quantità impacchettata resta invariata: l'assegnazione non la consuma.
+        refreshed = TripItem.query.get(packed_ti_id)
+        assert refreshed.total_qty == 2
+
+    html2 = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert html2.count("Jeans impacchettati") >= 2  # assegnato, appare in entrambi i giorni
+
+    # Assegnarlo di nuovo allo stesso giorno è idempotente (niente errore, niente doppione).
+    r3 = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [packed_key], "day": day1_str}, follow_redirects=True)
+    assert r3.status_code == 200
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=packed_ti_id).count() == 2
+
+    # Lo si rimuove da un giorno solo.
+    r4 = client.post(f"/viaggi/{trip_id}/calendario/rimuovi", data={"trip_item_id": packed_ti_id, "day": day1_str}, follow_redirects=True)
+    assert r4.status_code == 200
+    with app.app_context():
+        remaining = TripItemDayAssignment.query.filter_by(trip_item_id=packed_ti_id).all()
+        assert len(remaining) == 1
+        assert remaining[0].day.isoformat() == day2_str
+
+
+def test_calendar_supports_multiple_items_per_day_in_one_submit(app):
+    """Richiesta esplicita: "devo poter aggiungere molti elementi per giorno" — un solo invio con più opzioni selezionate."""
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        a = Item(owner_id=admin.id, name="Maglietta A", category_id=cat.id)
+        b = Item(owner_id=admin.id, name="Maglietta B", category_id=cat.id)
+        db.session.add_all([a, b])
+        db.session.commit()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        ti_a = TripItem.query.filter_by(trip_id=trip.id, item_id=a.id).first()
+        ti_b = TripItem.query.filter_by(trip_id=trip.id, item_id=b.id).first()
+        next(q for q in ti_a.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 1
+        next(q for q in ti_b.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 1
+        db.session.commit()
+        ti_a_id, ti_b_id = ti_a.id, ti_b.id
+        day_str = trip.start_date.isoformat()
+
+    resp = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={
+        "options": [str(ti_a_id), str(ti_b_id)], "day": day_str,
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert "2 oggetti aggiunti" in resp.data.decode("utf-8")
+
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_a_id).count() == 1
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_b_id).count() == 1
+
+
+def test_calendar_item_with_variants_requires_choosing_which_one(app):
+    """
+    Richiesta esplicita: "ogni elemento, se presenta dei modelli, devo
+    specificare quale". Solo i modelli EFFETTIVAMENTE impacchettati
+    sono opzioni assegnabili, ciascuno separatamente.
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        item = Item(owner_id=admin.id, name="Pantaloni", category_id=cat.id)
+        db.session.add(item)
+        db.session.commit()
+        blu = ItemVariant(item_id=item.id, description="Blu scuri", owned_qty=2)
+        bianchi = ItemVariant(item_id=item.id, description="Bianchi", owned_qty=2)
+        db.session.add_all([blu, bianchi])
+        db.session.commit()
+
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        from app.models import TripItemVariantQty
+        db.session.add(TripItemVariantQty(trip_item_id=ti.id, item_variant_id=blu.id, trip_luggage_id=cabina_tl.id, quantity=1))
+        # "Bianchi" resta a quantità zero: NON deve comparire come assegnabile.
+        db.session.commit()
+        ti_id, blu_id, bianchi_id = ti.id, blu.id, bianchi.id
+        day_str = trip.start_date.isoformat()
+
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert "Pantaloni — Blu scuri" in html
+    assert "Pantaloni — Bianchi" not in html  # non impacchettato: non assegnabile
+    assert f'value="{ti_id}-{blu_id}"' in html
+
+    resp = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={
+        "options": [f"{ti_id}-{blu_id}"], "day": day_str,
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert "Pantaloni — Blu scuri" in resp.data.decode("utf-8")
+
+    with app.app_context():
+        a = TripItemDayAssignment.query.filter_by(trip_item_id=ti_id).first()
+        assert a.item_variant_id == blu_id
+
+    # Rimozione mirata a quel modello specifico.
+    resp2 = client.post(f"/viaggi/{trip_id}/calendario/rimuovi", data={
+        "trip_item_id": ti_id, "item_variant_id": blu_id, "day": day_str,
+    }, follow_redirects=True)
+    assert resp2.status_code == 200
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_id).count() == 0
+
+
+def test_calendar_rejects_day_outside_trip_range_and_ignores_foreign_trip_item(app):
+    """
+    Non si può assegnare un oggetto a una data fuori dal viaggio (400).
+    Un TripItem che non è proprio, nella lista "options" di un invio
+    multiplo, viene semplicemente IGNORATO (non blocca le altre voci
+    valide della stessa selezione) invece di far fallire l'intera
+    richiesta.
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        second = _make_second_user(app)
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        item = Item(owner_id=admin.id, name="Oggetto test range", category_id=cat.id)
+        db.session.add(item)
+        db.session.commit()
+        trip = _make_trip(admin, days=3)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).first()
+        ti_id = ti.id
+        outside_day = (trip.end_date + timedelta(days=5)).isoformat()
+
+        other_trip = _make_trip(second, days=2)
+        cat2 = Category.query.filter_by(owner_id=second.id).first()
+        other_item = Item(owner_id=second.id, name="Oggetto di un altro utente", category_id=cat2.id)
+        db.session.add(other_item)
+        db.session.commit()
+        sync_trip_items(other_trip, second)
+        other_ti = TripItem.query.filter_by(trip_id=other_trip.id, item_id=other_item.id).first()
+        other_ti_id = other_ti.id
+        valid_day = trip.start_date.isoformat()
+
+    resp = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [str(ti_id)], "day": outside_day})
+    assert resp.status_code == 400
+
+    resp2 = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [str(other_ti_id)], "day": valid_day})
+    assert resp2.status_code == 302  # ignorata silenziosamente, non 404: non blocca il resto della selezione
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=other_ti_id).count() == 0
+
+
+
+def test_luggage_type_pills_use_catalog_icon_preferences(app):
+    """Richiesta esplicita: le pillole di filtro per valigia devono usare le icone previste nelle preferenze del catalogo, non icone fisse."""
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+
+    # Icone di default: coincidono con i nomi già cablati in precedenza.
+    html_default = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+    assert 'data-luggage-type-filter="cabina">\n      <i data-lucide="briefcase"' in html_default
+    assert "Filtra per valigia" in html_default
+
+    # Personalizzate: la pillola deve riflettere la nuova scelta.
+    with app.app_context():
+        admin = User.query.first()
+        admin.set_icon_prefs(
+            quantity_rule_icons={},
+            luggage_type_icons={"cabina": "luggage", "stiva": "container", "zaino": "shopping-bag"},
+        )
+        db.session.commit()
+
+    html_custom = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+    assert 'data-luggage-type-filter="cabina">\n      <i data-lucide="luggage"' in html_custom
+    assert 'data-luggage-type-filter="stiva">\n      <i data-lucide="container"' in html_custom
+    assert 'data-luggage-type-filter="zaino">\n      <i data-lucide="shopping-bag"' in html_custom
+
+
+def test_calendar_per_day_item_excluded_from_further_days_once_units_used_up(app):
+    """
+    Richiesta esplicita: "molti oggetti (ma non tutti) vanno usati una
+    sola volta al giorno... certamente quelli il cui numero è
+    calcolato sui giorni di viaggio" — un oggetto a regola "Per
+    giorno" (QuantityRule.PER_DAY) con N unità impacchettate deve
+    sparire dai giorni ANCORA LIBERI una volta assegnato a N giorni
+    diversi in totale (non serve riassegnarlo di più, non ne hai
+    altre). Verificato anche lato server (non solo nel markup): un
+    tentativo di assegnarlo a un ULTERIORE giorno oltre la capienza
+    viene ignorato.
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        calze = Item(owner_id=admin.id, name="Calzini", category_id=cat.id, quantity_rule="per_day")
+        db.session.add(calze)
+        db.session.commit()
+        trip = _make_trip(admin, days=4)  # 4 giorni: day0..day3
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=calze.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        qty_row = next(q for q in ti.quantities if q.trip_luggage_id == cabina_tl.id)
+        qty_row.quantity = 2  # solo 2 paia impacchettate, per 4 giorni
+        db.session.commit()
+        ti_id = ti.id
+        key = str(ti_id)
+        days = trip.date_range()
+        day0, day1, day2 = days[0].isoformat(), days[1].isoformat(), days[2].isoformat()
+
+    # Inizialmente disponibile su TUTTI i giorni, con "2 disponibili".
+    html0 = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert html0.count(f'name="options" value="{key}"') == 4
+    assert "2 disponibili" in html0
+
+    # Lo si assegna a due giorni diversi: consuma le 2 unità disponibili.
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day0})
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day1})
+
+    # Ora NON deve più comparire come disponibile sugli altri giorni: esaurito.
+    html1 = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert html1.count(f'name="options" value="{key}"') == 0
+
+    # Un tentativo (es. da un'altra scheda) di assegnarlo comunque a un terzo giorno viene ignorato.
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day2})
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_id).count() == 2
+
+    # Rimuovendolo da un giorno, torna disponibile per gli altri.
+    client.post(f"/viaggi/{trip_id}/calendario/rimuovi", data={"trip_item_id": ti_id, "day": day0})
+    html2 = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert html2.count(f'name="options" value="{key}"') == 3  # tutti i giorni tranne day1, dove resta assegnato
+    assert "1 disponibile" in html2
+
+
+def test_calendar_capacity_limit_applies_regardless_of_quantity_rule(app):
+    """
+    Bug reale segnalato (due volte, con tanto di esempio esplicito):
+    "se ho 2 modelli di camicia bianca a righe blu, devo poterla usare
+    in due giorni, non 3" — la capacità nel Calendario è SEMPRE
+    limitata a quante unità sono impacchettate, per QUALUNQUE oggetto,
+    indipendentemente dalla regola di quantità (Manuale/Fissa/Per
+    giorno): un oggetto "Manuale" con una sola unità impacchettata
+    NON deve restare assegnabile a un numero qualunque di giorni.
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        camicia = Item(owner_id=admin.id, name="Camicia bianca a righe blu", category_id=cat.id, quantity_rule="manual")
+        db.session.add(camicia)
+        db.session.commit()
+        trip = _make_trip(admin, days=3)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=camicia.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        qty_row = next(q for q in ti.quantities if q.trip_luggage_id == cabina_tl.id)
+        qty_row.quantity = 2  # 2 camicie, regola MANUALE (non "Per giorno")
+        db.session.commit()
+        ti_id = ti.id
+        key = str(ti_id)
+        days = trip.date_range()
+        day0, day1, day2 = days[0].isoformat(), days[1].isoformat(), days[2].isoformat()
+
+    ajax_headers = {"X-Requested-With": "XMLHttpRequest"}
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day0}, headers=ajax_headers)
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day1}, headers=ajax_headers)
+
+    # Le 2 unità sono esaurite: NON deve più comparire come disponibile sul terzo giorno.
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert html.count(f'name="options" value="{key}"') == 0
+
+    # Un tentativo di assegnarla comunque a un terzo giorno viene rifiutato E segnalato.
+    resp = client.post(
+        f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day2}, headers=ajax_headers,
+    )
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_id).count() == 2
+    toast_html = resp.data.decode("utf-8")
+    assert "non aggiunto" in toast_html
+    assert "data-calendar-toast" in toast_html
+
+
+def _login_and_prepare(app, username="admin", password="admin"):
+    client = app.test_client()
+    client.post("/login", data={"username": username, "password": password}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": password, "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    return client
+
+
+def test_calendar_assign_and_unassign_respond_with_fragment_when_ajax(app):
+    """
+    Richiesta esplicita: "non ricaricare la pagina ogni volta che si
+    aggiungono gli oggetti selezionati, bisogna fare tutto in tempo
+    reale". Quando la richiesta arriva con l'header X-Requested-With
+    (impostato da initCalendarAjax in dashboard.js), le route
+    rispondono con il solo frammento HTML dei giorni (niente <html>,
+    niente redirect) — altrimenti (form normale, senza JavaScript)
+    restano un redirect a pagina intera come prima.
+    """
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        item = Item(owner_id=admin.id, name="Sciarpa", category_id=cat.id)
+        db.session.add(item)
+        db.session.commit()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        next(q for q in ti.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 1
+        db.session.commit()
+        ti_id = ti.id
+        day_str = trip.start_date.isoformat()
+
+    resp = client.post(
+        f"/viaggi/{trip_id}/calendario/assegna",
+        data={"options": [str(ti_id)], "day": day_str},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert resp.status_code == 200
+    html = resp.data.decode("utf-8")
+    assert "<html" not in html.lower()
+    assert "Sciarpa" in html
+
+    resp2 = client.post(
+        f"/viaggi/{trip_id}/calendario/rimuovi",
+        data={"trip_item_id": ti_id, "day": day_str},
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert resp2.status_code == 200
+    assert "<html" not in resp2.data.decode("utf-8").lower()
+
+    # Senza l'header (form normale, no JavaScript): resta un redirect.
+    resp3 = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [str(ti_id)], "day": day_str})
+    assert resp3.status_code == 302
+
+
+def test_calendar_ajax_sequential_assigns_never_exceed_single_use_capacity(app):
+    """
+    Riverifica mirata, nel contesto del flusso AJAX in tempo reale:
+    più richieste di assegnazione in sequenza (come farebbe un utente
+    reale cliccando più volte) non devono MAI superare la capienza di
+    un oggetto "un uso al giorno", nemmeno tentando di riassegnarlo
+    allo stesso giorno più volte o a giorni diversi oltre la capienza.
+    """
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        calze = Item(owner_id=admin.id, name="Calzini AJAX", category_id=cat.id, quantity_rule="per_day")
+        db.session.add(calze)
+        db.session.commit()
+        trip = _make_trip(admin, days=5)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=calze.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        next(q for q in ti.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 2
+        db.session.commit()
+        ti_id = ti.id
+        key = str(ti_id)
+        day_strs = [d.isoformat() for d in trip.date_range()]
+
+    ajax_headers = {"X-Requested-With": "XMLHttpRequest"}
+    # Tentativi ripetuti, come un click nervoso dell'utente: stesso giorno due volte...
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day_strs[0]}, headers=ajax_headers)
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day_strs[0]}, headers=ajax_headers)
+    # ...poi altri due giorni, oltre la capienza di 2 unità.
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day_strs[1]}, headers=ajax_headers)
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day_strs[2]}, headers=ajax_headers)
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [key], "day": day_strs[3]}, headers=ajax_headers)
+
+    with app.app_context():
+        total = TripItemDayAssignment.query.filter_by(trip_item_id=ti_id).count()
+        assert total == 2, f"atteso al massimo 2 assegnazioni (capienza), trovate {total}"
+
+    # E il frammento più recente non deve più offrirlo su NESSUN giorno libero.
+    final_html = client.post(
+        f"/viaggi/{trip_id}/calendario/assegna", data={"options": [], "day": day_strs[4]}, headers=ajax_headers
+    ).data.decode("utf-8")
+    assert final_html.count(f'name="options" value="{key}"') == 0
+
+
+def test_calendar_location_search_and_set_use_open_meteo_apis(app):
+    """
+    Richiesta esplicita: selezionare un luogo per un giorno e vedere
+    meteo ora per ora (probabilità di pioggia), indice UV e
+    temperatura percepita — tramite Open-Meteo (gratuito, senza
+    chiave). Le chiamate HTTP reali sono simulate: qui si verifica
+    solo l'integrazione (route, salvataggio, rendering), non la
+    disponibilità del servizio esterno vero e proprio.
+    """
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        item = Item(owner_id=admin.id, name="Ombrello meteo", category_id=cat.id)
+        db.session.add(item)
+        db.session.commit()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        next(q for q in ti.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 1
+        db.session.commit()
+        day_str = trip.start_date.isoformat()
+
+    fake_results = [{"name": "Roma", "admin1": "Lazio", "country": "Italia", "latitude": 41.9, "longitude": 12.5}]
+    with patch("app.trips.routes.geocode_place", return_value=fake_results):
+        resp = client.get(f"/viaggi/{trip_id}/calendario/cerca-luogo?q=Roma")
+        assert resp.status_code == 200
+        payload = resp.get_json()
+        assert payload["results"] == fake_results
+
+    fake_weather = {
+        "hourly": [
+            {"hour": "08:00", "precipitation_probability": 10, "apparent_temperature": 15.0, "uv_index": 1.0},
+            {"hour": "14:00", "precipitation_probability": 70, "apparent_temperature": 25.0, "uv_index": 7.5},
+        ],
+        "uv_index_max": 7.5,
+        "apparent_temperature_min": 15.0,
+        "apparent_temperature_max": 25.0,
+    }
+    with patch("app.utils.fetch_weather_forecast", return_value=fake_weather) as mocked_fetch:
+        resp2 = client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={
+            "place_name": "Roma, Lazio, Italia", "latitude": "41.9", "longitude": "12.5",
+        }, headers={"X-Requested-With": "XMLHttpRequest"})
+        assert resp2.status_code == 200
+        mocked_fetch.assert_called_once()
+        html = resp2.data.decode("utf-8")
+        assert "Roma, Lazio, Italia" in html
+        assert "UV 7.5" in html
+        assert "15°" in html and "25°" in html
+        assert "70%" in html and "10%" in html
+        assert "08:00" in html and "14:00" in html
+
+    with app.app_context():
+        loc = TripDayLocation.query.filter_by(trip_id=trip_id).first()
+        assert loc is not None
+        assert loc.weather_fetched_at is not None
+        location_id = loc.id
+
+    # Riaprendo il calendario SUBITO dopo, la cache è fresca: NESSUNA nuova chiamata all'API.
+    with patch("app.utils.fetch_weather_forecast", return_value=fake_weather) as mocked_fetch2:
+        client.get(f"/viaggi/{trip_id}/calendario")
+        mocked_fetch2.assert_not_called()
+
+    # Rimuovere il luogo funziona e restituisce di nuovo il modulo di ricerca.
+    resp3 = client.post(
+        f"/viaggi/{trip_id}/calendario/luogo/{location_id}/rimuovi",
+        headers={"X-Requested-With": "XMLHttpRequest"},
+    )
+    assert resp3.status_code == 200
+    assert "data-calendar-location-search" in resp3.data.decode("utf-8")
+    with app.app_context():
+        assert TripDayLocation.query.filter_by(trip_id=trip_id).count() == 0
+
+
+def test_calendar_location_is_shared_across_trip_collaborators(app):
+    """Il luogo (e il meteo) di un giorno è condiviso a livello di viaggio, non personale: un collaboratore lo vede anche se non l'ha impostato lui."""
+    with app.app_context():
+        admin = User.query.first()
+        anna = User(username="anna_meteo", full_name="Anna", must_change_password=False)
+        anna.set_password("password123")
+        db.session.add(anna)
+        db.session.commit()
+        provision_new_user_defaults(anna)
+        trip = _make_trip(admin, days=2)
+        db.session.add(TripShare(trip_id=trip.id, user_id=anna.id))
+        db.session.commit()
+        trip_id = trip.id
+        day_str = trip.start_date.isoformat()
+
+    admin_client = _login_and_prepare(app, "admin", "admin")
+    fake_weather = {"hourly": [], "uv_index_max": 3.0, "apparent_temperature_min": 10.0, "apparent_temperature_max": 12.0}
+    with patch("app.utils.fetch_weather_forecast", return_value=fake_weather):
+        admin_client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={
+            "place_name": "Berlino, Germania", "latitude": "52.5", "longitude": "13.4",
+        })
+
+    anna_client = _login_and_prepare(app, "anna_meteo", "password123")
+    html = anna_client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert "Berlino, Germania" in html
+
+
+def test_calendar_capacity_is_per_model_not_shared_across_models(app):
+    """
+    Bug reale segnalato: "sistemare il numero di oggetti disponibili
+    nel calendario perché mostra il numero complessivo e non quello
+    effettivo dei modelli" — la capacità "un uso al giorno" è PER
+    SINGOLO MODELLO (o per l'oggetto, se non ne ha), MAI condivisa con
+    gli ALTRI modelli dello stesso oggetto: un pool condiviso
+    permetteva di riassegnare la STESSA "Bianca" (1 sola unità) a un
+    secondo giorno finché restava capienza aggregata con "Blu", anche
+    se "Bianca" specificamente non ne aveva più — ed etichettava
+    "Bianca" con la disponibilità TOTALE di tutti i modelli insieme
+    invece delle SUE proprie unità.
+    """
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        camicia = Item(owner_id=admin.id, name="Camicia bianca a righe blu", category_id=cat.id, quantity_rule="manual")
+        db.session.add(camicia)
+        db.session.commit()
+        bianca = ItemVariant(item_id=camicia.id, description="Bianca", owned_qty=1)
+        blu = ItemVariant(item_id=camicia.id, description="Blu", owned_qty=1)
+        db.session.add_all([bianca, blu])
+        db.session.commit()
+
+        trip = _make_trip(admin, days=5)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=camicia.id).first()
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        from app.models import TripItemVariantQty
+        db.session.add(TripItemVariantQty(trip_item_id=ti.id, item_variant_id=bianca.id, trip_luggage_id=cabina_tl.id, quantity=1))
+        db.session.add(TripItemVariantQty(trip_item_id=ti.id, item_variant_id=blu.id, trip_luggage_id=cabina_tl.id, quantity=1))
+        db.session.commit()
+        ti_id, bianca_id, blu_id = ti.id, bianca.id, blu.id
+        days = [d.isoformat() for d in trip.date_range()]
+
+    # L'etichetta di ciascun modello riflette la SUA propria quantità (1), non il totale (2).
+    html0 = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert "1 disponibile" in html0  # "Bianca" e "Blu", ciascuna per conto proprio
+    assert "2 disponibil" not in html0  # mai il totale aggregato
+
+    ajax_headers = {"X-Requested-With": "XMLHttpRequest"}
+    # "Bianca" al giorno 1.
+    client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [f"{ti_id}-{bianca_id}"], "day": days[0]}, headers=ajax_headers)
+
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_id, item_variant_id=bianca_id).count() == 1
+
+    # "Bianca" non deve più comparire come disponibile su NESSUN giorno (era 1 sola unità)...
+    html1 = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert html1.count(f'name="options" value="{ti_id}-{bianca_id}"') == 0
+    # ...ma "Blu" sì, per conto proprio: la capienza NON è condivisa (ancora disponibile su tutti e 5 i giorni).
+    assert html1.count(f'name="options" value="{ti_id}-{blu_id}"') == 5
+
+    # Un tentativo di riassegnare "Bianca" a un altro giorno viene rifiutato E segnalato.
+    resp = client.post(
+        f"/viaggi/{trip_id}/calendario/assegna",
+        data={"options": [f"{ti_id}-{bianca_id}"], "day": days[1]},
+        headers=ajax_headers,
+    )
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_id, item_variant_id=bianca_id).count() == 1
+    assert "non aggiunto" in resp.data.decode("utf-8")
+
+    # "Blu" invece si assegna regolarmente a un altro giorno, senza alcun impatto dal consumo di "Bianca".
+    resp2 = client.post(
+        f"/viaggi/{trip_id}/calendario/assegna",
+        data={"options": [f"{ti_id}-{blu_id}"], "day": days[1]},
+        headers=ajax_headers,
+    )
+    assert resp2.status_code == 200
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ti_id, item_variant_id=blu_id).count() == 1
+
+
+def test_calendar_multiple_locations_per_day_and_clothes_vs_other_split(app):
+    """
+    Due richieste esplicite insieme: (1) più luoghi nello stesso
+    giorno, aggiunti uno ad uno; (2) di default nel Calendario solo i
+    vestiti, gli altri oggetti in un elenco a parte.
+    """
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        vestiti_cat = Category.query.filter_by(owner_id=admin.id, name="Vestiti").first()
+        altra_cat = Category.query.filter_by(owner_id=admin.id).filter(Category.name != "Vestiti").first()
+        maglietta = Item(owner_id=admin.id, name="Maglietta calendario", category_id=vestiti_cat.id)
+        powerbank = Item(owner_id=admin.id, name="Powerbank calendario", category_id=altra_cat.id)
+        db.session.add_all([maglietta, powerbank])
+        db.session.commit()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        cabina_tl = next(tl for tl in trip.trip_luggages if tl.luggage.tipologia == LuggageType.CABINA)
+        ti_maglietta = TripItem.query.filter_by(trip_id=trip.id, item_id=maglietta.id).first()
+        ti_powerbank = TripItem.query.filter_by(trip_id=trip.id, item_id=powerbank.id).first()
+        next(q for q in ti_maglietta.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 1
+        next(q for q in ti_powerbank.quantities if q.trip_luggage_id == cabina_tl.id).quantity = 1
+        db.session.commit()
+        day_str = trip.start_date.isoformat()
+
+    # Split vestiti/altro: la maglietta è subito visibile, il powerbank è nell'elenco a parte.
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    clothes_idx = html.index("calendar-options-grid")
+    other_idx = html.index("calendar-other-objects")
+    assert "Maglietta calendario" in html[:other_idx]
+    assert "Powerbank calendario" not in html[:other_idx]
+    assert "Powerbank calendario" in html[other_idx:]
+    assert "Altri oggetti (non vestiti) — 1" in html
+
+    # Più luoghi nello stesso giorno, aggiunti uno alla volta.
+    fake_weather = {"hourly": [], "uv_index_max": 2.0, "apparent_temperature_min": 10.0, "apparent_temperature_max": 15.0}
+    with patch("app.utils.fetch_weather_forecast", return_value=fake_weather):
+        r1 = client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={
+            "place_name": "Milano, Italia", "latitude": "45.46", "longitude": "9.19",
+        }, headers={"X-Requested-With": "XMLHttpRequest"})
+        r2 = client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={
+            "place_name": "Torino, Italia", "latitude": "45.07", "longitude": "7.69",
+        }, headers={"X-Requested-With": "XMLHttpRequest"})
+
+    html2 = r2.data.decode("utf-8")
+    assert "Milano, Italia" in html2
+    assert "Torino, Italia" in html2
+    with app.app_context():
+        assert TripDayLocation.query.filter_by(trip_id=trip_id).count() == 2
+        locs = TripDayLocation.query.filter_by(trip_id=trip_id).all()
+        assert {l.place_name for l in locs} == {"Milano, Italia", "Torino, Italia"}
+
+    # Rimuoverne UNO lascia l'altro intatto.
+    with app.app_context():
+        milano_id = TripDayLocation.query.filter_by(trip_id=trip_id, place_name="Milano, Italia").first().id
+    resp3 = client.post(f"/viaggi/{trip_id}/calendario/luogo/{milano_id}/rimuovi", headers={"X-Requested-With": "XMLHttpRequest"})
+    html3 = resp3.data.decode("utf-8")
+    assert "Milano, Italia" not in html3
+    assert "Torino, Italia" in html3
+    with app.app_context():
+        assert TripDayLocation.query.filter_by(trip_id=trip_id).count() == 1
+
+
+def test_calendar_weather_hours_shown_expanded_with_all_three_metrics(app):
+    """Richiesta esplicita: ore aperte di default, con temperatura, UV e pioggia insieme per ogni ora."""
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        trip = _make_trip(admin, days=1)
+        trip_id = trip.id
+        day_str = trip.start_date.isoformat()
+
+    fake_weather = {
+        "hourly": [{"hour": "09:00", "precipitation_probability": 40, "apparent_temperature": 19.0, "uv_index": 3.2}],
+        "uv_index_max": 3.2, "apparent_temperature_min": 19.0, "apparent_temperature_max": 19.0,
+    }
+    with patch("app.utils.fetch_weather_forecast", return_value=fake_weather):
+        client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={
+            "place_name": "Napoli, Italia", "latitude": "40.85", "longitude": "14.27",
+        })
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert "<details" not in html or "calendar-weather-hourly" not in html  # non più dietro un <details> a scomparsa
+    idx = html.index("calendar-weather-hour\"")
+    block = html[idx:idx + 500]
+    assert "09:00" in block
+    assert "19°" in block
+    assert "40%" in block
+    assert "3.2" in block
+
+
+def test_category_form_and_inline_edit_support_is_clothing_flag(app):
+    """Richiesta esplicita: possibilità di marcare/smarcare una categoria come "vestiti" (mostrata di default nel Calendario)."""
+    client = _login_and_prepare(app)
+    resp = client.post("/catalogo/categorie", data={
+        "name": "Sport", "color": "#123456", "icon": "dumbbell", "is_clothing": "y",
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    with app.app_context():
+        admin = User.query.first()
+        sport = Category.query.filter_by(owner_id=admin.id, name="Sport").first()
+        assert sport is not None
+        assert sport.is_clothing is True
+        sport_id = sport.id
+
+    # Smarcandola dal modulo inline (checkbox assente = deselezionata).
+    client.post(f"/catalogo/categorie/{sport_id}/modifica", data={"name": "Sport", "color": "#123456", "icon": "dumbbell"})
+    with app.app_context():
+        assert Category.query.get(sport_id).is_clothing is False
+
+
+def test_base_catalog_import_marks_vestiti_as_clothing_by_default(app):
+    """
+    Un nuovo utente (provisionato dal catalogo base — vedi
+    provision_new_user_defaults/importer.py) deve ritrovarsi la
+    categoria "Vestiti" già marcata come vestiti, senza doverlo fare a
+    mano: altrimenti, di default, il Calendario del suo primo viaggio
+    nasconderebbe TUTTO negli "altri oggetti" fino a quel momento.
+    """
+    with app.app_context():
+        second = _make_second_user(app, username="nuovo_utente_vestiti")
+        vestiti = Category.query.filter_by(owner_id=second.id, name="Vestiti").first()
+        assert vestiti is not None
+        assert vestiti.is_clothing is True
+
+
+def test_calendar_reorder_locations_persists_new_order(app):
+    """Richiesta esplicita: "devo poter ordinare i luoghi nel calendario che visito durante uno specifico giorno se ne ho più di uno"."""
+    client = _login_and_prepare(app)
+    with app.app_context():
+        admin = User.query.first()
+        trip = _make_trip(admin, days=2)
+        trip_id = trip.id
+        day_str = trip.start_date.isoformat()
+
+    fake_weather = {"hourly": [], "uv_index_max": 1.0, "apparent_temperature_min": 1.0, "apparent_temperature_max": 2.0}
+    with patch("app.utils.fetch_weather_forecast", return_value=fake_weather):
+        client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={"place_name": "Prima", "latitude": "1", "longitude": "1"})
+        client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={"place_name": "Seconda", "latitude": "2", "longitude": "2"})
+        client.post(f"/viaggi/{trip_id}/calendario/{day_str}/luogo", data={"place_name": "Terza", "latitude": "3", "longitude": "3"})
+
+    with app.app_context():
+        locs = TripDayLocation.query.filter_by(trip_id=trip_id).order_by(TripDayLocation.sort_order).all()
+        assert [l.place_name for l in locs] == ["Prima", "Seconda", "Terza"]
+        prima_id, seconda_id, terza_id = locs[0].id, locs[1].id, locs[2].id
+
+    # Nuovo ordine: Terza, Prima, Seconda.
+    resp = client.post(
+        f"/viaggi/{trip_id}/calendario/{day_str}/luoghi/riordina",
+        json={"location_ids": [terza_id, prima_id, seconda_id]},
+    )
+    assert resp.status_code == 200
+    assert resp.get_json()["ok"] is True
+
+    with app.app_context():
+        locs2 = TripDayLocation.query.filter_by(trip_id=trip_id).order_by(TripDayLocation.sort_order).all()
+        assert [l.place_name for l in locs2] == ["Terza", "Prima", "Seconda"]
+
+    # L'ordine nuovo si riflette anche nel rendering della pagina.
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    idx_terza = html.index("Terza")
+    idx_prima = html.index("Prima")
+    idx_seconda = html.index("Seconda")
+    assert idx_terza < idx_prima < idx_seconda
+
+
+def test_workspace_has_da_indossare_filter_and_section_titles(app):
+    """
+    Richieste esplicite: (1) un filtro "Da indossare" (azzurro chiaro)
+    dopo "In valigia" — gli oggetti "da indossare" hanno ora un vero
+    stato a parte (`da_indossare`, mai `conservato`), quindi
+    scompaiono automaticamente dalla ricerca "In valigia"; (2) i
+    titoli "Filtra per stato" e "Filtra per categoria", con lo stesso
+    stile già usato per "Filtra per valigia".
+    """
+    client = app.test_client()
+    client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)
+    client.post(
+        "/account/password",
+        data={"current_password": "admin", "new_password": "nuova123", "confirm_password": "nuova123"},
+        follow_redirects=True,
+    )
+    with app.app_context():
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        indossato_item = Item(owner_id=admin.id, name="Occhiali da sole indossati", category_id=cat.id)
+        non_indossato_item = Item(owner_id=admin.id, name="Sciarpa non indossata", category_id=cat.id)
+        db.session.add_all([indossato_item, non_indossato_item])
+        db.session.commit()
+        trip = _make_trip(admin, days=3)
+        trip_id = trip.id
+        sync_trip_items(trip, admin)
+        ti_indossato = TripItem.query.filter_by(trip_id=trip.id, item_id=indossato_item.id).first()
+        ti_indossato.target_qty = 1
+        ti_indossato.indossato_qty = 1
+        db.session.commit()
+        assert ti_indossato.status == "da_indossare"
+
+    html = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+
+    # (1) Nuova pillola "Da indossare", subito dopo "In valigia", azzurra.
+    status_pills_html = html.split('data-status-pills')[1].split('</div>')[0]
+    assert status_pills_html.index('data-status-filter="conservato"') < status_pills_html.index('data-status-filter="da_indossare"')
+    assert 'status-pill--azzurro' in status_pills_html
+    assert "Da indossare" in status_pills_html
+
+    # Attributo dati corretto sulle righe, letto dal filtro JS — e stato
+    # dedicato "da_indossare", MAI "conservato" (bug reale segnalato:
+    # comparivano in verde come fossero "in valigia").
+    assert 'data-worn="true"' in html  # occhiali da sole
+    assert 'data-status="da_indossare"' in html
+    idx_occhiali = html.index("Occhiali da sole indossati")
+    idx_sciarpa = html.index("Sciarpa non indossata")
+    # controllo di coerenza minimo: entrambi gli oggetti compaiono nel markup completo (il filtro è client-side)
+    assert idx_occhiali > 0 and idx_sciarpa > 0
+
+    # (2) Titoli di sezione, stesso formato di "Filtra per valigia".
+    assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per stato</div>' in html
+    assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>' in html
+    assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per valigia</div>' in html

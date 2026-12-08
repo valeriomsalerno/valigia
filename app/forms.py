@@ -72,6 +72,7 @@ class CategoryForm(FlaskForm):
     name = StringField("Nome categoria", validators=[DataRequired(), Length(max=120)])
     color = StringField("Colore", validators=[DataRequired(), Length(min=4, max=7)])
     icon = StringField("Icona", validators=[Optional(), Length(max=40)])
+    is_clothing = BooleanField("Vestiti (mostrati di default nel Calendario)")
     submit = SubmitField("Salva categoria")
 
 

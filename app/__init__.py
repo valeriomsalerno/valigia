@@ -292,6 +292,24 @@ def _register_template_helpers(app: Flask) -> None:
             return ""
         return f"{GIORNI_IT[value.weekday()]} {value.day} {MESI_ESTESI[value.month]} {value.year}"
 
+    @app.template_filter("status_color")
+    def status_color(status):
+        """
+        Nome del colore (usato come modificatore di classe
+        `status-pill--<colore>`, es. `status-pill--azzurro`) per uno
+        stato di TripItem — un'unica mappatura condivisa, per non
+        duplicare/disallineare la stessa catena di if/else in più
+        template (bug reale prevenuto: "da_indossare" era stato
+        aggiunto in un punto e dimenticato in un altro).
+        """
+        return {
+            "conservato": "verde",
+            "da_indossare": "azzurro",
+            "da_comprare": "rosso",
+            "da_preparare": "giallo",
+            "non_necessario": "grigio",
+        }.get(status, "grigio")
+
     @app.template_filter("numero_it")
     def numero_it(value, decimali=1):
         """

@@ -19,15 +19,20 @@ Permessi, in breve (vedi anche app/access.py e models.py):
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request, abort, send_file, jsonify
 from flask_login import login_required, current_user
+from datetime import date, timedelta
 
 from app.extensions import db
-from app.models import Trip, TripLuggage, Luggage, Item, Category, TripItem, TripShare, User, LuggageType
+from app.models import (
+    Trip, TripLuggage, Luggage, Item, Category, TripItem, TripShare, User, LuggageType,
+    TripItemQty, TripItemVariantQty, TripItemDayAssignment, TripDayLocation,
+)
 from app.forms import TripForm, ShareTripForm
 from app.access import get_accessible_trip_or_403
 from app.utils import (
     sync_trip_items, ensure_default_trip_luggages, recompute_automatic_quantities,
     resync_trip_with_catalog, trip_stats, accessible_trips_query, fetch_trip_cover_image,
     trip_shopping_summary, user_trip_luggages, luggage_display_labels,
+    geocode_place, ensure_weather_cached, WEATHER_FORECAST_HORIZON_DAYS,
 )
 
 trips_bp = Blueprint("trips", __name__, url_prefix="/viaggi", template_folder="../templates/trips")
@@ -101,7 +106,6 @@ def workspace(trip_id):
 
     search = request.args.get("q", "").strip()
     category_id = request.args.get("categoria", type=int)
-    status_filter = request.args.get("stato", "")
 
     query = (
         TripItem.query.filter_by(trip_id=trip.id, user_id=current_user.id)
@@ -113,14 +117,21 @@ def workspace(trip_id):
     # reale mentre si digita, invece di un giro di andata e ritorno al
     # server per ogni tentativo. `search` resta letto dalla querystring
     # SOLO per precompilare il campo — serve a preservare il testo digitato
-    # quando si passa da una pill di stato all'altra (quei link, invece,
-    # restano una navigazione server-side vera e propria).
+    # se si arriva qui con un link diretto (es. da un segnalibro).
+    #
+    # Lo stesso vale ora per le pillole di stato (In valigia/Da comprare/
+    # ecc.) e per il nuovo filtro "per tipologia di valigia": erano
+    # link/pagine a sé, ognuno un giro completo al server (bug reale
+    # segnalato: "devono precaricarsi senza aggiornare tutta la pagina
+    # ogni volta che si clicca") — sono diventati pulsanti puramente
+    # client-side (vedi applyStatusFilterToRow/applyLuggageTypeFilterToRow
+    # in dashboard.js), quindi qui il server non filtra più per stato: la
+    # pagina renderizza SEMPRE tutti gli oggetti dell'utente in questo
+    # viaggio, e il filtraggio visivo lo fa il browser.
     if category_id:
         query = query.filter(Item.category_id == category_id)
 
     trip_items = query.all()
-    if status_filter:
-        trip_items = [ti for ti in trip_items if ti.status == status_filter]
 
     categories = (
         Category.query.filter_by(owner_id=current_user.id)
@@ -148,7 +159,6 @@ def workspace(trip_id):
         categories=categories,
         search=search,
         category_id=category_id,
-        status_filter=status_filter,
         shopping_summary=trip_shopping_summary(trip),
     )
 
@@ -589,6 +599,482 @@ def item_detail_panel(trip_id, trip_item_id):
         trip_item=trip_item, item=item, trip=trip, auto_info=auto_info,
         history=history, collaborators=collaborators,
     )
+
+
+@trips_bp.route("/<int:trip_id>/valigia/<int:trip_luggage_id>/dettaglio")
+@login_required
+def luggage_detail_panel(trip_id, trip_luggage_id):
+    """
+    Frammento HTML per il pannello di dettaglio di UNA valigia attiva
+    di questo viaggio (richiesta esplicita: "cliccando sulla valigia
+    si deve poter vedere quali oggetti ci sono e chi li ha inseriti") —
+    stesso meccanismo (overlay + fetch di un frammento) già usato per
+    il dettaglio di un oggetto, vedi initDetailPanel in dashboard.js,
+    esteso per intercettare anche il click su una riga valigia nella
+    carta d'imbarco (.bp-luggage-row).
+
+    Se la valigia è CONDIVISA, elenca gli oggetti di TUTTI i
+    collaboratori che ci hanno messo qualcosa dentro (stesso criterio
+    di trip_stats: TripItemQty non filtrata per utente), con accanto
+    chi ce l'ha messo — non solo i propri.
+    """
+    trip = get_accessible_trip_or_403(trip_id)
+    tl = TripLuggage.query.filter_by(id=trip_luggage_id, trip_id=trip.id).first_or_404()
+    accessible_user_ids = {tl.user_id} | tl.shared_with_user_ids()
+    if current_user.id not in accessible_user_ids:
+        abort(403)
+
+    qty_rows = (
+        TripItemQty.query.filter_by(trip_luggage_id=tl.id)
+        .join(TripItem)
+        .filter(TripItem.trip_id == trip.id)
+        .filter(TripItemQty.quantity > 0)
+        .all()
+    )
+    variant_qty_rows = (
+        TripItemVariantQty.query.filter_by(trip_luggage_id=tl.id)
+        .join(TripItem)
+        .filter(TripItem.trip_id == trip.id)
+        .filter(TripItemVariantQty.quantity > 0)
+        .all()
+    )
+
+    # Un'unica lista mista (oggetti semplici + modelli), ordinata per
+    # nome oggetto poi per chi l'ha inserito — più leggibile che due
+    # elenchi separati per chi apre il pannello.
+    contents = []
+    for q in qty_rows:
+        contents.append({
+            "item_name": q.trip_item.item.name,
+            "variant_name": None,
+            "quantity": q.quantity,
+            "added_by": q.trip_item.user,
+            "weight_grams": q.trip_item.item.weight_grams,
+        })
+    for vq in variant_qty_rows:
+        contents.append({
+            "item_name": vq.trip_item.item.name,
+            "variant_name": vq.item_variant.description,
+            "quantity": vq.quantity,
+            "added_by": vq.trip_item.user,
+            "weight_grams": vq.item_variant.weight_grams,
+        })
+    contents.sort(key=lambda c: (c["item_name"].lower(), c["variant_name"] or "", c["added_by"].display_name.lower()))
+
+    total_weight_grams = sum((c["weight_grams"] or 0) * c["quantity"] for c in contents)
+
+    return render_template(
+        "trips/_luggage_detail_panel.html",
+        trip=trip, trip_luggage=tl, contents=contents,
+        total_weight_grams=total_weight_grams,
+        is_shared=tl.is_shared,
+    )
+
+
+def _build_calendar_days(trip, user):
+    """
+    Calcola tutto il necessario alla sezione "Calendario" (vedi
+    calendar() più sotto per i dettagli su regole/esclusioni) —
+    condivisa dalla pagina GET e dal frammento AJAX ri-renderizzato
+    dopo ogni assegna/rimuovi/imposta luogo, così le due strade non
+    possono mai disallinearsi. Ritorna (days, has_packed_items).
+    """
+    trip_items = (
+        TripItem.query.filter_by(trip_id=trip.id, user_id=user.id)
+        .join(Item)
+        .order_by(Item.name)
+        .all()
+    )
+
+    options = []
+    for ti in trip_items:
+        # La capacità di un'opzione nel Calendario è SEMPRE limitata a
+        # quante unità ne hai impacchettate — MAI legata a
+        # Item.quantity_rule (bug reale segnalato, con tanto di
+        # esempio: "se ho 2 modelli di camicia bianca a righe blu, devo
+        # poterla usare in due giorni, non 3" — quell'oggetto usava la
+        # regola "Manuale", non "Per giorno", quindi la vecchia
+        # condizione `quantity_rule == PER_DAY` non scattava mai e
+        # lasciava selezionabile all'infinito). Due grandezze diverse,
+        # non collegate: quantity_rule decide SOLO come si SUGGERISCE
+        # quanto impacchettare, non se un oggetto già impacchettato sia
+        # "consumabile" giorno per giorno una volta assegnato — quello
+        # è vero per QUALUNQUE oggetto, sempre.
+        #
+        # La capacità è PER SINGOLA OPZIONE (un modello specifico, o
+        # l'oggetto se non ne ha), NON condivisa tra i modelli di uno
+        # stesso oggetto (bug reale segnalato: "mostra il numero
+        # complessivo e non quello effettivo dei modelli" — con un pool
+        # condiviso, "Bianca" mostrava la disponibilità TOTALE di tutti
+        # i modelli insieme, non le SUE proprie unità, e restava
+        # selezionabile su più giorni finché il pool complessivo non si
+        # esauriva, anche se quella SPECIFICA camicia bianca era già
+        # finita). Un modello con 1 unità propria è selezionabile al
+        # massimo 1 volta in tutto il viaggio, indipendentemente da
+        # quante unità hanno gli ALTRI modelli dello stesso oggetto.
+        if ti.item.has_variants:
+            packed_by_variant = {}
+            for vq in ti.variant_quantities:
+                if vq.quantity > 0:
+                    packed_by_variant[vq.item_variant_id] = packed_by_variant.get(vq.item_variant_id, 0) + vq.quantity
+            for v in ti.item.variants:
+                packed_qty = packed_by_variant.get(v.id, 0)
+                if packed_qty > 0:
+                    options.append({
+                        "key": f"{ti.id}-{v.id}", "trip_item": ti, "variant": v,
+                        "label": f"{ti.item.name} — {v.description}",
+                        "packed_qty": packed_qty,
+                    })
+        elif ti.total_qty > 0:
+            options.append({
+                "key": str(ti.id), "trip_item": ti, "variant": None, "label": ti.item.name,
+                "packed_qty": ti.total_qty,
+            })
+
+    options_by_key = {o["key"]: o for o in options}
+
+    assignments_by_day = {}
+    assigned_count_by_key = {}  # key -> quante volte, in TUTTO il viaggio, è già assegnata QUESTA specifica opzione
+    for ti in trip_items:
+        for a in ti.day_assignments:
+            key = f"{a.trip_item_id}-{a.item_variant_id}" if a.item_variant_id else str(a.trip_item_id)
+            option = options_by_key.get(key)
+            if not option:
+                continue
+            assignments_by_day.setdefault(a.day, []).append(option)
+            assigned_count_by_key[key] = assigned_count_by_key.get(key, 0) + 1
+
+    # Quante unità restano ancora da assegnare — calcolato una volta,
+    # uguale su tutti i giorni: è un totale sull'intero viaggio (non
+    # "per giorno"), per QUESTA specifica opzione. SEMPRE applicato, per
+    # qualunque oggetto (vedi commento sopra).
+    for o in options:
+        used = assigned_count_by_key.get(o["key"], 0)
+        o["remaining"] = max(0, o["packed_qty"] - used)
+
+    locations_by_day = {}
+    for loc in TripDayLocation.query.filter_by(trip_id=trip.id).order_by(TripDayLocation.sort_order, TripDayLocation.id).all():
+        locations_by_day.setdefault(loc.day, []).append(loc)
+
+    days = []
+    for day in trip.date_range():
+        assigned = sorted(assignments_by_day.get(day, []), key=lambda o: o["label"].lower())
+        assigned_keys = {o["key"] for o in assigned}
+        day_available = [
+            o for o in options
+            if o["key"] not in assigned_keys and o["remaining"] > 0
+        ]
+        # Di default, nella sezione Calendario, solo i VESTITI —
+        # richiesta esplicita: "mostriamo solo i vestiti di default: se
+        # devo selezionare altri oggetti, usiamo un elenco a parte".
+        # Category.is_clothing è una spunta libera dell'utente per
+        # categoria (vedi models.py) — un oggetto la cui categoria non
+        # è così marcata finisce nell'elenco separato, non sparisce.
+        available_clothes = [o for o in day_available if o["trip_item"].item.category.is_clothing]
+        available_other = [o for o in day_available if not o["trip_item"].item.category.is_clothing]
+
+        locations = locations_by_day.get(day, [])
+        for loc in locations:
+            loc.weather = ensure_weather_cached(loc)
+
+        days.append({
+            "date": day, "assigned": assigned,
+            "available_clothes": available_clothes, "available_other": available_other,
+            "locations": locations,
+            "within_forecast_horizon": date.today() <= day <= date.today() + timedelta(days=WEATHER_FORECAST_HORIZON_DAYS),
+        })
+
+    db.session.commit()  # salva eventuali previsioni appena richieste/aggiornate da ensure_weather_cached (no-op se nessuna era scaduta)
+
+    return days, bool(options)
+
+
+def _is_ajax_request():
+    return request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+
+def _render_calendar_fragment(trip, toast=None):
+    days, has_packed_items = _build_calendar_days(trip, current_user)
+    return render_template(
+        "trips/_calendar_days.html", trip=trip, days=days, has_packed_items=has_packed_items, toast=toast,
+    )
+
+
+@trips_bp.route("/<int:trip_id>/calendario")
+@login_required
+def calendar(trip_id):
+    """
+    Sezione "Calendario": associa gli oggetti già impacchettati (in una
+    valigia propria) ai singoli giorni del viaggio — richiesta
+    esplicita. Personale come il pannello Valigia: ogni collaboratore
+    pianifica i PROPRI oggetti sui PROPRI giorni, indipendentemente
+    dagli altri (stessa logica di isolamento di TripItem). Il LUOGO
+    (e il meteo) di un giorno, invece, è condiviso a livello di
+    viaggio — vedi TripDayLocation in models.py.
+
+    L'unità assegnabile non è sempre "l'oggetto": se ha dei MODELLI
+    (Item.has_variants), ogni modello EFFETTIVAMENTE impacchettato
+    (quantità > 0 in una valigia) è una opzione A SÉ — richiesta
+    esplicita: "ogni elemento, se presenta dei modelli, devo
+    specificare quale". La "chiave" di un'opzione è una stringa
+    "<trip_item_id>" (oggetto senza modelli) o
+    "<trip_item_id>-<item_variant_id>" (un modello specifico) — usata
+    sia per le caselle di selezione del modulo sia per confrontare cosa
+    è già assegnato a un giorno.
+
+    Un oggetto a regola "Per giorno" (QuantityRule.PER_DAY — quantità
+    calcolata sui giorni di viaggio, es. calzini) si usa UNA VOLTA SOLA
+    al giorno per costruzione: ogni unità impacchettata (`packed_qty`)
+    può quindi comparire come "disponibile" al massimo tante volte
+    quante ne hai, in TOTALE, su tutti i giorni del viaggio insieme —
+    una volta esaurite, l'opzione sparisce dai giorni ancora liberi
+    (richiesta esplicita: "bisogna escluderli dai giorni successivi
+    una volta selezionati"). Un oggetto a regola diversa (Manuale/
+    Fissa: tipicamente riutilizzabile, es. una giacca) NON ha questo
+    limite: resta assegnabile a un numero qualunque di giorni.
+
+    Aggiungere/togliere un oggetto (e impostare il luogo di un giorno)
+    avviene TUTTO senza ricaricare la pagina (richiesta esplicita):
+    vedi initCalendarAjax in dashboard.js, che intercetta l'invio dei
+    moduli e sostituisce il contenuto di .calendar-days con il
+    frammento HTML che le route sottostanti restituiscono quando la
+    richiesta arriva con l'header X-Requested-With (vedi _is_ajax_request) —
+    i moduli restano normali <form method="post"> anche per chi non ha
+    JavaScript, che continua a funzionare con un ricaricamento pagina.
+    """
+    trip = get_accessible_trip_or_403(trip_id)
+    days, has_packed_items = _build_calendar_days(trip, current_user)
+    return render_template("trips/calendar.html", trip=trip, days=days, has_packed_items=has_packed_items)
+
+
+@trips_bp.route("/<int:trip_id>/calendario/assegna", methods=["POST"])
+@login_required
+def calendar_assign(trip_id):
+    """
+    Aggiunge al giorno indicato TUTTE le opzioni selezionate in un
+    colpo solo (richiesta esplicita: "devo poter aggiungere molti
+    elementi per giorno, non uno solo") — il modulo invia un elenco di
+    chiavi "<trip_item_id>" o "<trip_item_id>-<item_variant_id>" (vedi
+    calendar() sopra), una per ogni voce scelta tra le caselle. Ogni
+    chiave viene validata (l'oggetto/modello deve appartenere
+    all'utente corrente E risultare davvero impacchettato) — una
+    chiave non valida viene semplicemente ignorata, non blocca le
+    altre.
+    """
+    trip = get_accessible_trip_or_403(trip_id)
+    day_str = request.form.get("day", "")
+    option_keys = request.form.getlist("options")
+
+    from datetime import datetime as dt
+    try:
+        day = dt.strptime(day_str, "%Y-%m-%d").date()
+    except ValueError:
+        abort(400)
+    if day < trip.start_date or day > trip.end_date:
+        abort(400)
+
+    added = 0
+    rejected = 0
+    for key in option_keys:
+        if "-" in key:
+            ti_id_str, variant_id_str = key.split("-", 1)
+            variant_id = int(variant_id_str) if variant_id_str.isdigit() else None
+        else:
+            ti_id_str, variant_id = key, None
+        if not ti_id_str.isdigit():
+            continue
+        ti_id = int(ti_id_str)
+
+        ti = TripItem.query.filter_by(id=ti_id, trip_id=trip.id, user_id=current_user.id).first()
+        if not ti:
+            continue
+        if variant_id is not None:
+            packed_this_option = sum(vq.quantity for vq in ti.variant_quantities if vq.item_variant_id == variant_id)
+        else:
+            packed_this_option = ti.total_qty
+        if packed_this_option <= 0:
+            continue  # QUESTO modello (o l'oggetto, se non ne ha) non risulta impacchettato: chiave non valida, ignorata
+
+        # La capacità di UN'OPZIONE nel Calendario (un modello specifico,
+        # o l'oggetto se non ne ha) è SEMPRE limitata a quante unità
+        # DI QUELLA SPECIFICA opzione hai impacchettato in TOTALE sul
+        # viaggio — MAI legata a Item.quantity_rule (bug reale
+        # segnalato, due volte: "se ho 2 modelli di camicia bianca a
+        # righe blu, devo poterla usare in due giorni, non 3"), e MAI
+        # condivisa con GLI ALTRI modelli dello stesso oggetto (bug
+        # reale segnalato una terza volta: "mostra il numero
+        # complessivo e non quello effettivo dei modelli" — un pool
+        # condiviso tra modelli permetteva di riassegnare la STESSA
+        # camicia bianca a un secondo giorno finché restava capienza
+        # aggregata, anche se quella specifica non ne aveva più).
+        # Stesso limite già applicato lato visualizzazione (vedi
+        # _build_calendar_days), riapplicato qui perché il modulo
+        # potrebbe arrivare con una selezione non più valida (es. due
+        # schede aperte contemporaneamente) — segnalato all'utente
+        # (vedi "rejected" più sotto), non più ignorato in silenzio.
+        already = TripItemDayAssignment.query.filter_by(trip_item_id=ti.id, item_variant_id=variant_id).count()
+        if already >= packed_this_option:
+            rejected += 1
+            continue
+
+        exists = TripItemDayAssignment.query.filter_by(
+            trip_item_id=ti.id, item_variant_id=variant_id, day=day
+        ).first()
+        if not exists:
+            db.session.add(TripItemDayAssignment(trip_item_id=ti.id, item_variant_id=variant_id, day=day))
+            db.session.flush()  # così il conteggio "already" sopra vede subito questa riga, anche con chiavi ripetute nella stessa selezione
+            added += 1
+
+    message = None
+    if added:
+        db.session.commit()
+        message = f"{added} oggetti aggiunti a {day.strftime('%d/%m/%Y')}."
+    if rejected:
+        capacity_msg = (
+            f"{rejected} " + ("oggetto non aggiunto" if rejected == 1 else "oggetti non aggiunti")
+            + ": non ne hai più a disposizione (già assegnati ad altri giorni)."
+        )
+        message = f"{message} {capacity_msg}" if message else capacity_msg
+
+    if message and not _is_ajax_request():
+        flash(message, "success" if added and not rejected else "error" if rejected and not added else "info")
+
+    if _is_ajax_request():
+        return _render_calendar_fragment(trip, toast=message)
+    return redirect(url_for("trips.calendar", trip_id=trip.id))
+
+
+@trips_bp.route("/<int:trip_id>/calendario/rimuovi", methods=["POST"])
+@login_required
+def calendar_unassign(trip_id):
+    trip = get_accessible_trip_or_403(trip_id)
+    trip_item_id = request.form.get("trip_item_id", type=int)
+    variant_id = request.form.get("item_variant_id", type=int)  # assente/vuoto -> None
+    day_str = request.form.get("day", "")
+
+    ti = TripItem.query.filter_by(id=trip_item_id, trip_id=trip.id, user_id=current_user.id).first_or_404()
+
+    from datetime import datetime as dt
+    try:
+        day = dt.strptime(day_str, "%Y-%m-%d").date()
+    except ValueError:
+        abort(400)
+
+    assignment = TripItemDayAssignment.query.filter_by(
+        trip_item_id=ti.id, item_variant_id=variant_id, day=day
+    ).first()
+    if assignment:
+        db.session.delete(assignment)
+        db.session.commit()
+
+    if _is_ajax_request():
+        return _render_calendar_fragment(trip)
+    return redirect(url_for("trips.calendar", trip_id=trip.id))
+
+
+@trips_bp.route("/<int:trip_id>/calendario/cerca-luogo")
+@login_required
+def calendar_search_place(trip_id):
+    """
+    Cerca un luogo per nome (Open-Meteo Geocoding, gratuita, senza
+    chiave — vedi geocode_place in utils.py) per il selettore "Imposta
+    luogo" di un giorno — richiesta esplicita. Risposta JSON, chiamata
+    via fetch mentre si digita (vedi initCalendarAjax in dashboard.js).
+    """
+    get_accessible_trip_or_403(trip_id)
+    query = request.args.get("q", "")
+    results = geocode_place(query)
+    return jsonify({"results": results})
+
+
+@trips_bp.route("/<int:trip_id>/calendario/<day_str>/luogo", methods=["POST"])
+@login_required
+def calendar_set_location(trip_id, day_str):
+    """
+    Aggiunge un luogo per un giorno del viaggio — a livello di viaggio,
+    non personale (vedi TripDayLocation) — e richiede subito le
+    previsioni meteo per quel giorno e quel luogo. AGGIUNGE, non
+    sostituisce: un giorno può avere più luoghi (richiesta esplicita:
+    "a volte capita di andare in più città diverse... la possibilità
+    di inserire più luoghi nello stesso giorno, aggiungendoli uno ad
+    uno") — per cambiare un luogo già impostato, prima lo si toglie
+    (calendar_remove_location) e poi se ne aggiunge un altro.
+    """
+    trip = get_accessible_trip_or_403(trip_id)
+
+    from datetime import datetime as dt
+    try:
+        day = dt.strptime(day_str, "%Y-%m-%d").date()
+    except ValueError:
+        abort(400)
+    if day < trip.start_date or day > trip.end_date:
+        abort(400)
+
+    place_name = (request.form.get("place_name") or "").strip()
+    latitude = request.form.get("latitude", type=float)
+    longitude = request.form.get("longitude", type=float)
+    if not place_name or latitude is None or longitude is None:
+        abort(400)
+
+    max_sort_order = db.session.query(db.func.max(TripDayLocation.sort_order)).filter_by(
+        trip_id=trip.id, day=day
+    ).scalar() or 0
+    location = TripDayLocation(
+        trip_id=trip.id, day=day, place_name=place_name, latitude=latitude, longitude=longitude,
+        sort_order=max_sort_order + 1,
+    )
+    db.session.add(location)
+    db.session.commit()
+    ensure_weather_cached(location)
+    db.session.commit()
+
+    if _is_ajax_request():
+        return _render_calendar_fragment(trip)
+    return redirect(url_for("trips.calendar", trip_id=trip.id))
+
+
+@trips_bp.route("/<int:trip_id>/calendario/luogo/<int:location_id>/rimuovi", methods=["POST"])
+@login_required
+def calendar_remove_location(trip_id, location_id):
+    trip = get_accessible_trip_or_403(trip_id)
+    location = TripDayLocation.query.filter_by(id=location_id, trip_id=trip.id).first_or_404()
+    db.session.delete(location)
+    db.session.commit()
+
+    if _is_ajax_request():
+        return _render_calendar_fragment(trip)
+    return redirect(url_for("trips.calendar", trip_id=trip.id))
+
+
+@trips_bp.route("/<int:trip_id>/calendario/<day_str>/luoghi/riordina", methods=["POST"])
+@login_required
+def calendar_reorder_locations(trip_id, day_str):
+    """
+    Salva il nuovo ordine di visita tra i luoghi di UN giorno (richiesta
+    esplicita: "devo poter ordinare i luoghi... se ne ho più di uno")
+    — trascinabile, stesso meccanismo di initDragReorder già usato per
+    categorie/oggetti. JSON: {"location_ids": [...]}, l'ordine
+    dell'elenco DIVENTA il nuovo sort_order.
+    """
+    trip = get_accessible_trip_or_403(trip_id)
+
+    from datetime import datetime as dt
+    try:
+        day = dt.strptime(day_str, "%Y-%m-%d").date()
+    except ValueError:
+        return jsonify({"ok": False, "error": "Data non valida."}), 400
+
+    location_ids = (request.get_json(silent=True) or {}).get("location_ids", [])
+    locations = TripDayLocation.query.filter_by(trip_id=trip.id, day=day).all()
+    locations_by_id = {loc.id: loc for loc in locations}
+
+    for index, loc_id in enumerate(location_ids):
+        loc = locations_by_id.get(loc_id)
+        if loc:
+            loc.sort_order = index
+    db.session.commit()
+
+    return jsonify({"ok": True})
 
 
 @trips_bp.route("/<int:trip_id>/oggetti/<int:trip_item_id>/reset", methods=["POST"])

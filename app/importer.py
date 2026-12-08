@@ -184,6 +184,7 @@ def _import_base_catalog_json(json_path: Path, owner: User) -> "ImportSummary":
             name=cat_data["name"], owner_id=owner.id,
             color=cat_data.get("color") or "#8C6D46", icon=cat_data.get("icon") or "shapes",
             sort_order=cat_data.get("sort_order", len(category_cache)),
+            is_clothing=bool(cat_data.get("is_clothing")),
         )
         db.session.add(category)
         db.session.flush()

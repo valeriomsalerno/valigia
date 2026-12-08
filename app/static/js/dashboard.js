@@ -29,6 +29,7 @@ function updateHeaderStats(stats) {
     document.querySelectorAll(sel).forEach((el) => (el.textContent = value));
   };
   set("[data-stat=conservati]", stats.conservati);
+  set("[data-stat=da_indossare]", stats.da_indossare);
   set("[data-stat=da_comprare]", stats.da_comprare);
   set("[data-stat=da_preparare]", stats.da_preparare);
   set("[data-stat=totale]", stats.totale);
@@ -90,7 +91,15 @@ function applyRowUpdate(row, payload) {
     if (input) input.value = payload.missing_qty;
   }
 
-  applyHideCompletedToRow(row);
+  // Lo stato/quantità di QUESTA riga sono appena cambiati (potrebbe
+  // essere appena diventata "conservato", "da comprare", ecc.): se un
+  // filtro attivo (pillola di stato, toggle "nascondi già in
+  // valigia/non necessari"...) dipende da questo, va rivalutato SUBITO
+  // — non aspettare la prossima interazione con quel filtro. Chiama la
+  // stessa funzione unificata di dashboard.js (vedi applyItemFilters):
+  // ricalcola anche la visibilità dei pannelli-categoria, cosa che il
+  // vecchio applyHideCompletedToRow per-riga non faceva nemmeno.
+  if (typeof applyItemFilters === "function") applyItemFilters();
 }
 
 /**
@@ -285,7 +294,36 @@ function initDetailPanel() {
     if (e.target.closest("[data-detail-close]")) closePanel();
   });
 
+  // [data-luggage-detail-trigger] ha role="button"/tabindex: Invio e
+  // Spazio devono attivarlo come un vero pulsante da tastiera.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const trigger = e.target.closest("[data-luggage-detail-trigger]");
+    if (!trigger) return;
+    e.preventDefault();
+    trigger.click();
+  });
+
   document.addEventListener("click", (e) => {
+    const luggageTrigger = e.target.closest("[data-luggage-detail-trigger]");
+    if (luggageTrigger) {
+      const tripLuggageId = luggageTrigger.dataset.tripLuggageId;
+      inner.innerHTML = '<p class="text-muted">Caricamento…</p>';
+      overlay.classList.add("open");
+      panel.classList.add("open");
+
+      fetch(`/viaggi/${tripId}/valigia/${tripLuggageId}/dettaglio`)
+        .then((res) => (res.ok ? res.text() : Promise.reject()))
+        .then((html) => {
+          inner.innerHTML = html;
+          if (window.lucide) window.lucide.createIcons();
+        })
+        .catch(() => {
+          inner.innerHTML = '<p class="text-muted">Non è stato possibile caricare i dettagli. Riprova.</p>';
+        });
+      return;
+    }
+
     const btn = e.target.closest(".info-btn, .item-name-btn");
     if (!btn) return;
     const row = btn.closest(".item-row");
@@ -437,44 +475,100 @@ function applyShoppingSearchFilter() {
   });
 }
 
-/** Ricerca client-side per il pannello Valigia del viaggio — in tempo
-    reale mentre si digita, esattamente come la ricerca nella lista
-    della spesa: nessun giro di andata e ritorno al server (bug reale
-    segnalato: prima richiedeva Invio/un ricaricamento della pagina
-    per vedere il risultato). Filtra per nome sulle righe già presenti
-    nella pagina; se la ricerca trova corrispondenze in una categoria
-    diversa da quella attualmente selezionata, passa automaticamente
-    alla scheda "Tutti" per non nascondere risultati validi. */
-function applyItemSearchFilter() {
-  const input = document.querySelector("[data-item-search]");
-  if (!input) return;
-  const query = input.value.trim().toLowerCase();
+/* =============================================================================
+   Filtri della lista "Valigia" nel workspace di un viaggio — TUTTI
+   client-side e si COMBINANO tra loro (una riga è visibile solo se
+   soddisfa ognuno dei filtri attivi): ricerca testuale, pillole di
+   stato (In valigia/Da comprare/Da preparare/Non necessario), pillole
+   di tipologia valigia (Cabina/Stiva/Zaino), e gli switch "Nascondi
+   già in valigia"/"Nascondi non necessari". Prima le pillole di stato
+   erano link a pagina intera — un giro completo al server ad ogni
+   click (bug reale segnalato: "devono precaricarsi senza aggiornare
+   tutta la pagina") — ed ogni filtro toggleava la propria classe CSS
+   in modo indipendente, ricalcolando la visibilità dei pannelli
+   categoria solo in base a SE STESSO. Un'unica funzione valuta ora
+   tutti i filtri insieme, per riga: se in futuro se ne aggiunge un
+   altro, va solo inserito un controllo qui dentro — non serve toccare
+   gli altri, né duplicare il ricalcolo dei pannelli-categoria.
+   ============================================================================= */
+function isItemRowVisible(row) {
+  const search = document.querySelector("[data-item-search]");
+  const query = search ? search.value.trim().toLowerCase() : "";
+  if (query !== "" && !(row.dataset.itemName || "").toLowerCase().includes(query)) return false;
+
+  const activeStatusBtn = document.querySelector("[data-status-pills] .status-pill.is-active");
+  const statusFilter = activeStatusBtn ? activeStatusBtn.dataset.statusFilter : "";
+  if (statusFilter && row.dataset.status !== statusFilter) return false;
+
+  const activeLuggageBtn = document.querySelector("[data-luggage-type-pills] .status-pill.is-active");
+  const luggageFilter = activeLuggageBtn ? activeLuggageBtn.dataset.luggageTypeFilter : "";
+  if (luggageFilter) {
+    const types = (row.dataset.luggageTypes || "").split(",").filter(Boolean);
+    if (!types.includes(luggageFilter)) return false;
+  }
+
+  const hideCompleted = document.querySelector("[data-hide-completed]");
+  if (hideCompleted && hideCompleted.checked && row.dataset.status === "conservato") return false;
+  const hideUnnecessary = document.querySelector("[data-hide-unnecessary]");
+  if (hideUnnecessary && hideUnnecessary.checked && row.dataset.status === "non_necessario") return false;
+
+  return true;
+}
+
+function applyItemFilters() {
+  const list = document.querySelector("[data-item-search], [data-status-pills]");
+  if (!list && !document.querySelector(".item-list")) return;
 
   document.querySelectorAll(".item-list .item-row").forEach((row) => {
-    const name = (row.dataset.itemName || "").toLowerCase();
-    row.classList.toggle("is-hidden-by-search", query !== "" && !name.includes(query));
+    row.classList.toggle("is-filtered-out", !isItemRowVisible(row));
   });
 
   document.querySelectorAll(".category-panel").forEach((panel) => {
     const hasVisible = Array.from(panel.querySelectorAll(".item-row")).some(
-      (row) => !row.classList.contains("is-hidden-by-search")
+      (row) => !row.classList.contains("is-filtered-out")
     );
-    panel.classList.toggle("is-hidden-by-search", query !== "" && !hasVisible);
+    panel.classList.toggle("is-hidden-by-filters", !hasVisible);
   });
 
-  if (query !== "") {
+  // Se la ricerca testuale trova qualcosa fuori dalla categoria
+  // attualmente selezionata, passa automaticamente a "Tutti" — non
+  // deve succedere per gli altri filtri (stato/valigia), che
+  // l'utente sceglie deliberatamente, senza aspettarsi un cambio di
+  // scheda a sorpresa.
+  const search = document.querySelector("[data-item-search]");
+  if (search && search.value.trim() !== "") {
     const tuttiBtn = document.querySelector('[data-category-tab="all"]');
     if (tuttiBtn && !tuttiBtn.classList.contains("active")) tuttiBtn.click();
   }
 }
 
-function initItemSearch() {
-  const input = document.querySelector("[data-item-search]");
-  if (!input) return;
-  input.addEventListener("input", applyItemSearchFilter);
-  // Applica subito un eventuale valore già presente (es. tornando da
-  // una pill di stato che preserva il testo cercato nell'URL).
-  applyItemSearchFilter();
+/** Un solo gruppo di pillole "single-select" (stato oppure tipologia
+    valigia): click su una le rende tutte non attive tranne quella
+    cliccata, poi riapplica i filtri. */
+function initPillGroup(containerSelector, pillSelector) {
+  const container = document.querySelector(containerSelector);
+  if (!container) return;
+  container.querySelectorAll(pillSelector).forEach((btn) => {
+    btn.addEventListener("click", () => {
+      container.querySelectorAll(".status-pill").forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      applyItemFilters();
+    });
+  });
+}
+
+function initItemFilters() {
+  const search = document.querySelector("[data-item-search]");
+  if (search) search.addEventListener("input", applyItemFilters);
+
+  initPillGroup("[data-status-pills]", "[data-status-filter]");
+  initPillGroup("[data-luggage-type-pills]", "[data-luggage-type-filter]");
+
+  document.querySelectorAll("[data-hide-completed], [data-hide-unnecessary]").forEach((toggle) => {
+    toggle.addEventListener("change", applyItemFilters);
+  });
+
+  applyItemFilters();
 }
 
 function initShoppingSearch() {
@@ -528,30 +622,6 @@ function initShoppingPanelActions() {
       refreshShoppingPanel();
     });
   });
-}
-
-/* =============================================================================
-   Switch "nascondi già in valigia" / "nascondi non necessari"
-   ============================================================================= */
-function applyHideCompletedToRow(row) {
-  const hideCompleted = document.querySelector("[data-hide-completed]");
-  const hideUnnecessary = document.querySelector("[data-hide-unnecessary]");
-  const shouldHide =
-    (hideCompleted && hideCompleted.checked && row.dataset.status === "conservato") ||
-    (hideUnnecessary && hideUnnecessary.checked && row.dataset.status === "non_necessario");
-  row.classList.toggle("is-hidden-completed", shouldHide);
-}
-
-function initHideCompletedToggle() {
-  const toggles = document.querySelectorAll("[data-hide-completed], [data-hide-unnecessary]");
-  if (!toggles.length) return;
-
-  const apply = () => {
-    document.querySelectorAll(".item-row").forEach(applyHideCompletedToRow);
-  };
-
-  toggles.forEach((toggle) => toggle.addEventListener("change", apply));
-  apply();
 }
 
 /* =============================================================================
@@ -1277,12 +1347,12 @@ document.addEventListener("DOMContentLoaded", () => {
   initCategoryTabs();
   initShoppingPanelActions();
   initShoppingSearch();
-  initItemSearch();
-  initHideCompletedToggle();
+  initItemFilters();
   initLiveStatsPolling();
   initItemReordering();
   initCatalogItemReordering();
   initCategoryReordering();
+  initCalendarAjax();
   initColumnResize();
   initColumnEditToggle();
   initPublicToggles();
@@ -1332,5 +1402,145 @@ function initCategoryReordering() {
     }).then((payload) => {
       if (!payload.ok) showToast(payload.error || "Riordino non salvato: riprova.");
     });
+  });
+}
+
+/* =============================================================================
+   Sezione "Calendario" del workspace di un viaggio: aggiungere/togliere
+   un oggetto e impostare il luogo di un giorno avvengono TUTTI senza
+   ricaricare la pagina (bug reale segnalato: "non ricaricare la
+   pagina ogni volta che si aggiungono gli oggetti selezionati").
+
+   I moduli restano normali <form method="post"> — funzionano comunque
+   con un ricaricamento pagina per chi non ha JavaScript. Qui si
+   intercetta il submit, si manda la STESSA richiesta via fetch con
+   l'header X-Requested-With (letto lato server da
+   trips/routes.py::_is_ajax_request), e si sostituisce l'intero
+   contenuto di [data-calendar-root] con il frammento HTML fresco che
+   il server restituisce in risposta — la stessa funzione Python che
+   calcola la pagina intera (_build_calendar_days), non un ricalcolo a
+   mano lato client: niente rischio che le due versioni (server e
+   client) della logica "un uso al giorno" finiscano per disallinearsi.
+   ============================================================================= */
+function refreshCalendarRoot(html) {
+  const root = document.querySelector("[data-calendar-root]");
+  if (!root) return;
+  root.innerHTML = html;
+  if (window.lucide) window.lucide.createIcons();
+  initCalendarLocationReorder();
+
+  // Il server segnala qui (elemento nascosto, rimosso subito dopo)
+  // quando una selezione non è stata aggiunta perché non ne hai più a
+  // disposizione — bug reale segnalato: "non mi viene segnalato che
+  // l'ho già usata". Prima c'era silenzio totale in quel caso.
+  const toastEl = root.querySelector("[data-calendar-toast]");
+  if (toastEl) {
+    showToast(toastEl.textContent);
+    toastEl.remove();
+  }
+}
+
+/** Trascina per riordinare i luoghi di UN giorno (richiesta esplicita:
+    "devo poter ordinare i luoghi... se ne ho più di uno") — va
+    richiamata ad OGNI aggiornamento di [data-calendar-root] (non solo
+    al caricamento pagina), perché initDragReorder attacca i listener
+    direttamente agli elementi del DOM, che refreshCalendarRoot
+    sostituisce per intero ad ogni azione. */
+function initCalendarLocationReorder() {
+  const tripId = document.querySelector("[data-calendar-root]")?.dataset.tripId;
+  if (!tripId) return;
+  initDragReorder("[data-locations-list]", ".calendar-location-block", ".drag-handle", (rows) => {
+    const container = rows[0] && rows[0].closest("[data-locations-list]");
+    if (!container) return;
+    const day = container.dataset.day;
+    const locationIds = rows.map((row) => Number(row.dataset.locationId));
+    fetch(`/viaggi/${tripId}/calendario/${day}/luoghi/riordina`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": window.CSRF_TOKEN },
+      body: JSON.stringify({ location_ids: locationIds }),
+    }).catch(() => showToast("Impossibile salvare il nuovo ordine dei luoghi: riprova."));
+  });
+}
+
+function submitCalendarAjaxForm(form) {
+  fetch(form.action, {
+    method: "POST",
+    body: new FormData(form),
+    headers: { "X-Requested-With": "XMLHttpRequest" },
+  })
+    .then((res) => (res.ok ? res.text() : Promise.reject()))
+    .then(refreshCalendarRoot)
+    .catch(() => showToast("Errore di comunicazione con il server: controlla la connessione e riprova."));
+}
+
+function initCalendarAjax() {
+  const root = document.querySelector("[data-calendar-root]");
+  if (!root) return;
+  const tripId = root.dataset.tripId;
+  initCalendarLocationReorder();
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest("[data-calendar-ajax-form]");
+    if (!form) return;
+    e.preventDefault();
+    submitCalendarAjaxForm(form);
+  });
+
+  // Ricerca di un luogo per un giorno (Open-Meteo Geocoding, gratuita
+  // e senza chiave — vedi geocode_place in utils.py): si digita, dopo
+  // una breve pausa arrivano i risultati, si clicca quello giusto per
+  // salvarlo e richiedere subito le previsioni.
+  let searchTimer = null;
+  document.addEventListener("input", (e) => {
+    const input = e.target.closest("[data-location-query]");
+    if (!input) return;
+    const wrapper = input.closest("[data-calendar-location-search]");
+    const resultsEl = wrapper.querySelector("[data-location-results]");
+    const query = input.value.trim();
+    const day = wrapper.dataset.day;
+
+    clearTimeout(searchTimer);
+    if (query.length < 2) {
+      resultsEl.innerHTML = "";
+      return;
+    }
+    searchTimer = setTimeout(() => {
+      fetch(`/viaggi/${tripId}/calendario/cerca-luogo?q=${encodeURIComponent(query)}`)
+        .then((res) => res.json())
+        .then((payload) => {
+          const results = payload.results || [];
+          resultsEl.innerHTML = "";
+          if (!results.length) {
+            resultsEl.innerHTML = '<p class="text-sm text-muted">Nessun risultato.</p>';
+            return;
+          }
+          results.forEach((r) => {
+            const label = [r.name, r.admin1, r.country].filter(Boolean).join(", ");
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "calendar-location-result";
+            btn.textContent = label;
+            btn.addEventListener("click", () => {
+              const formData = new FormData();
+              formData.set("csrf_token", window.CSRF_TOKEN);
+              formData.set("place_name", label);
+              formData.set("latitude", r.latitude);
+              formData.set("longitude", r.longitude);
+              fetch(`/viaggi/${tripId}/calendario/${day}/luogo`, {
+                method: "POST",
+                body: formData,
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+              })
+                .then((res) => (res.ok ? res.text() : Promise.reject()))
+                .then(refreshCalendarRoot)
+                .catch(() => showToast("Errore di comunicazione con il server: controlla la connessione e riprova."));
+            });
+            resultsEl.appendChild(btn);
+          });
+        })
+        .catch(() => {
+          resultsEl.innerHTML = '<p class="text-sm text-muted">Ricerca non riuscita.</p>';
+        });
+    }, 350);
   });
 }

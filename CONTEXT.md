@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.11.1** (rilasciata 13 settembre 2026). Changelog
+**Versione corrente: v3.18.0** (rilasciata 17 settembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -628,6 +628,522 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.54. "Da indossare" diventa un vero stato; capienza del Calendario per-modello, non condivisa (v3.18.0)
+
+**"Da indossare" da flag a stato vero e proprio.** Richiesta esplicita:
+gli oggetti pronti SOLO indossandoli (niente in valigia) non devono
+comparire nella ricerca "In valigia", e vanno colorati di azzurro
+chiaro, non verde. Prima "indossato" era un flag indipendente da
+`Item.status`: `status` restava sempre `"conservato"` (verde) non
+appena l'obiettivo era raggiunto, indossato o no — solo l'ETICHETTA
+(`status_label`) distingueva i due casi, ma il COLORE/FILTRO no.
+Corretto `TripItem.status` (models.py): quando il "pronto" arriva
+INTERAMENTE dall'indossato (niente in valigia, niente modelli), lo
+stato è ora `"da_indossare"`, mai `"conservato"` — un caso MISTO
+(parte in valigia, parte indossato) resta invece `"conservato"`/verde,
+con l'etichetta che lo segnala esplicitamente ("In valigia / da
+indossare"). Questo rende SUPERFLUO il trucco con un valore sentinella
+(`data-status-filter="__indossato__"`) introdotto nella versione
+precedente per il filtro "Da indossare" — rimosso: ora è un filtro di
+stato come tutti gli altri, confronto diretto su `data-status`.
+
+Propagato ovunque compare un colore di stato: nuovo filtro Jinja
+condiviso `status_color` (`app/__init__.py`) al posto della stessa
+catena di if/else duplicata in tre template diversi (`item_detail.html`,
+`_item_detail_panel.html`, e la mappatura CSS `.item-row[data-status=...]`
+in workspace.html) — **un'unica mappatura**, per non ritrovarsi mai più
+con "da_indossare" aggiornato in un punto e dimenticato in un altro (il
+motivo per cui questo bug è arrivato a metà: la volta scorsa avevo
+aggiunto la pillola filtro ma non la vera colorazione di stato). Nuova
+riga "Da indossare" nella carta d'imbarco (`stats.da_indossare`,
+`bp-stat-row.is-blue`), e `percentuale_pronta` in `trip_stats` ora
+conta "da indossare" insieme a "conservato" ai fini del completamento
+(è comunque pronto, solo non impacchettato).
+
+**Capienza del Calendario: per-modello, non condivisa.** Bug reale
+segnalato una terza volta, causato dal MIO STESSO fix della v3.16.0:
+"mostra il numero complessivo e non quello effettivo dei modelli". Il
+pool condiviso tra i modelli di uno stesso oggetto (introdotto in
+v3.15.0 per un'interpretazione poi rivelatasi sbagliata del primo
+report) faceva SÌ che "Bianca" (1 sola unità) mostrasse la
+disponibilità TOTALE di "Bianca"+"Blu" insieme (es. "2 disponibili"
+anziché "1"), E restasse selezionabile su un secondo giorno finché il
+pool aggregato non si esauriva — anche se quella specifica camicia
+bianca era già finita. **Rimosso interamente il concetto di pool
+condiviso** (`capacity_group`/`capacity_total`): la capienità torna
+ad essere PER SINGOLA OPZIONE (un modello specifico, o l'oggetto se
+non ne ha), esattamente come nel design originale prima di v3.15.0 —
+un modello con 1 unità propria è selezionabile al massimo 1 volta in
+tutto il viaggio, un altro modello dello stesso oggetto ha la SUA
+capienza indipendente. Il caso originale ("2 camicie DELLO STESSO
+modello, non 3 giorni") resta comunque corretto, perché era già
+un'unica opzione con `packed_qty=2` fin dall'inizio — il pool
+condiviso non serviva nemmeno a quello, lo risolveva già la capienza
+per-opzione da sola. **Lezione**: quando un secondo report sembra
+richiedere di "estendere" una correzione appena fatta, verificare
+PRIMA se il caso originale ha davvero bisogno dell'estensione, o se
+(come qui) l'estensione stessa introduce un problema nuovo che non
+c'era.
+
+## 4.53. Filtro "Da indossare" e titoli di sezione sui filtri del workspace (v3.17.0)
+
+**Filtro "Da indossare".** Richiesta esplicita: una nuova pillola,
+azzurro chiaro, subito dopo "In valigia". "Indossato" NON è uno dei
+quattro stati veri e propri di un oggetto (`Item.status`:
+conservato/da_comprare/da_preparare/non_necessario) — è un flag a
+parte (`ti.indossato_qty`, già esposto come `data-worn` su ogni riga
+da tempo). Per questo la pillola usa un valore sentinella,
+`data-status-filter="__indossato__"`, riconosciuto da
+`isItemRowVisible()` in dashboard.js: se attivo, filtra su
+`row.dataset.worn === "true"` invece che confrontare `data-status` —
+resta indipendente dal filtro "In valigia" (un oggetto conservato ma
+NON indossato non compare con "Da indossare" attivo, e viceversa).
+Nuova coppia colore `--blue`/`--blue-bg` (stesso schema già usato per
+verde/rosso/ambra/grigio) e classi `.status-pill--azzurro`/
+`.dot--azzurro` — "azzurro chiaro" non esisteva ancora nella tavolozza
+dell'app, aggiunta seguendo l'identica convenzione delle altre.
+
+**Titoli "Filtra per stato" e "Filtra per categoria".** Richiesta
+esplicita: stesso formato/stile già usato per l'etichetta "Filtra per
+valigia" introdotta in precedenza (`<div class="text-sm text-muted"
+style="margin-top:24px; margin-bottom:8px;">`) — riusato
+identicamente, nessun nuovo stile inventato. Il margine della riga di
+pillole "Tutti/In valigia/..." (`mt-lg`) è stato tolto: ora è
+l'etichetta sopra a fornire lo spazio, esattamente come già avveniva
+per "Filtra per valigia".
+
+## 4.52. Bug grave: il criterio "un uso al giorno" non era mai quello giusto; riordino luoghi; rifinitura grafica (v3.16.0)
+
+**Il bug persisteva perché il criterio scelto era sbagliato fin dalla
+sua introduzione**, non per un errore di implementazione — segnalato
+con forza dall'utente, a ragione: "se ho 2 modelli di camicia bianca
+a righe blu, devo poterla usare in due giorni, non 3". Da v3.13.0 la
+capienza "un uso al giorno" scattava SOLO per gli oggetti a regola
+`QuantityRule.PER_DAY` — ma un vestito come una camicia è tipicamente
+a regola MANUALE, quindi quel limite non si attivava MAI per lui,
+lasciandolo selezionabile all'infinito. **`quantity_rule` e
+"consumabile giorno per giorno una volta assegnato" sono due
+grandezze indipendenti**: la prima decide SOLO come si SUGGERISCE
+quanto impacchettare; la seconda vale per QUALUNQUE oggetto assegnato
+al Calendario, sempre — se possiedi 2 unità di qualcosa, puoi
+assegnarle al massimo a 2 giorni diversi in tutto il viaggio,
+indipendentemente da come quella quantità è stata calcolata. Rimossa
+la condizione `quantity_rule == PER_DAY` (sia lato visualizzazione in
+`_build_calendar_days` sia lato server in `calendar_assign`): ora
+`remaining`/la capienza condivisa tra modelli si applica SEMPRE, senza
+eccezioni.
+
+**Segnalazione esplicita del rifiuto** ("non mi viene segnalato che
+l'ho già usata"): `calendar_assign` ora conta le opzioni respinte per
+capienza esaurita e le comunica — lato non-AJAX con un `flash()`
+tradizionale, lato AJAX incorporando un marcatore nascosto
+(`[data-calendar-toast]`) nel frammento HTML restituito, letto da
+`refreshCalendarRoot()` in dashboard.js e mostrato con `showToast()`
+poi rimosso — nella pratica, con la correzione sopra, l'utente non
+dovrebbe quasi mai più arrivare a vedere questo messaggio (un'opzione
+esaurita sparisce prima di poterla selezionare), ma resta un margine
+di sicurezza per casi limite (due schede aperte contemporaneamente).
+
+**Riordino dei luoghi in uno stesso giorno** (richiesta esplicita).
+Nuova colonna `TripDayLocation.sort_order` (migrazione `_migrate_to_v25`
+— ripesca l'ordine ESISTENTE usando l'id come sort_order iniziale, non
+azzera tutto a 0, altrimenti l'ordine di chi ha già più luoghi in un
+giorno cambierebbe a caso al primo salvataggio). Trascinabile con lo
+stesso meccanismo generico già in uso per categorie/oggetti
+(`initDragReorder`), nuova route `calendar_reorder_locations` (JSON,
+`{location_ids: [...]}` → nuovo `sort_order` sequenziale). **Va
+re-inizializzato ad OGNI aggiornamento AJAX del calendario**, non solo
+al caricamento pagina: `initDragReorder` attacca i listener
+direttamente agli elementi del DOM, che `refreshCalendarRoot`
+sostituisce per intero a ogni azione — per questo
+`initCalendarLocationReorder()` viene richiamata sia in
+`initCalendarAjax()` sia dentro `refreshCalendarRoot()` stessa (bug di
+questa classe già evitato prima grazie a questa lezione).
+
+**X per oggetti e per luoghi visivamente diverse** (bug reale
+segnalato con screenshot: si confondevano). Il pulsante per togliere
+un OGGETTO da un giorno resta un'icona "x" minimale (coerente con le
+altre azioni di rimozione dell'app); quello per togliere un LUOGO ha
+ora un'icona diversa (cestino), un'etichetta testuale ("Rimuovi") e
+colore rosso — diverso sia nella forma sia nel colore, non
+confondibile nemmeno a colpo d'occhio.
+
+**Rifinitura grafica** (richiesta esplicita: "razionalizzare e
+renderla migliore… senza strafare, senza cambiare l'aspetto del
+sito"). Riusati SOLO pattern visivi già esistenti altrove nell'app,
+nessun elemento nuovo: nuova classe `.calendar-section-label`
+(etichette maiuscolette con icona, stesso stile di `.bp-eyebrow` già
+usato nella carta d'imbarco) sopra ciascuna sotto-sezione di un
+giorno (oggetti assegnati, vestiti da aggiungere, luoghi e meteo);
+zona meteo/luoghi con sfondo `--brass-100` tenue per leggerla come
+zona a sé; intestazione del giorno con bordo inferiore per
+delimitarla meglio dal contenuto; più spazio (con separatore
+tratteggiato) tra il pulsante "Aggiungi selezionati" dei vestiti e la
+sezione "Altri oggetti" (richiesta esplicita).
+
+## 4.51. Bug reale "un uso al giorno" sui modelli, meteo unificato, più luoghi, split vestiti (v3.15.0)
+
+**Bug reale trovato**: "continuo a poter selezionare tre modelli di
+camicia pur avendone al massimo 2". Causa: in v3.13.0/v3.14.0, ogni
+MODELLO di un oggetto "un uso al giorno" (regola Per giorno) aveva la
+propria capacità INDIPENDENTE (`packed_qty`/`remaining` calcolati per
+singola chiave `<trip_item_id>-<item_variant_id>`) — 2 modelli da 1
+unità ciascuno = 2 disponibilità SEPARATE, non condivise, quindi in
+pratica ancora sommabili oltre il vero totale posseduto se combinati
+con un terzo modello. Corretto in `_build_calendar_days` (e nella
+stessa verifica lato server in `calendar_assign`, ripetuta lì per lo
+stesso motivo delle altre volte — due schede aperte, selezioni non più
+valide): ogni opzione porta ora un `capacity_group` (= l'id del
+TripItem, uguale per TUTTI i suoi modelli) e un `capacity_total`
+(= somma packed di TUTTI i modelli insieme); il conteggio "già
+assegnate" si fa per GRUPPO, non per singola opzione — 2 modelli con 1
+unità ciascuno condividono ora correttamente UN'unica disponibilità
+totale di 2, qualunque combinazione di modelli si scelga.
+
+**Meteo: ore aperte di default, tre informazioni insieme.** Tolto il
+vecchio `<details>` a scomparsa attorno alla tabella ora-per-ora
+(richiesta esplicita: "mostriamo le ore aperte di default"). Ogni
+cella ora mostra temperatura percepita, probabilità di pioggia E
+indice UV INSIEME (prima l'UV era solo un massimo giornaliero nel
+riepilogo, mai ora per ora) — dato già presente nella risposta di
+Open-Meteo (`hourly.uv_index`), semplicemente non ancora esposto nel
+template.
+
+**Più luoghi nello stesso giorno.** `TripDayLocation` non ha più il
+vincolo UNIQUE(trip_id, day) di v3.14.0 — richiesta esplicita: "a
+volte capita di andare in più città diverse... aggiungendoli uno ad
+uno". **Migrazione `_migrate_to_v24`** (ricostruzione tabella, stesso
+motivo/pattern di v14/v22: SQLite non toglie un vincolo con ALTER
+TABLE — non si può semplicemente riscrivere `_migrate_to_v23`, già
+pubblicata). `calendar_set_location` ora AGGIUNGE sempre una riga
+nuova (mai trova-e-sostituisce); `calendar_remove_location` è
+cambiata da `<day>/luogo/rimuovi` a `luogo/<location_id>/rimuovi`,
+perché serve identificare QUALE dei luoghi di quel giorno togliere.
+Il campo di ricerca luogo resta SEMPRE visibile (non solo quando il
+giorno non ne ha ancora uno), con placeholder che cambia
+("Aggiungi un altro luogo…" se ce n'è già almeno uno).
+
+**Solo vestiti di default, il resto in un elenco a parte.** Nuovo
+`Category.is_clothing` (spunta libera per categoria, come icona/colore
+— MAI un nome di categoria hard-codato: un utente può chiamarla come
+vuole e marcarne quante ne vuole). Nella sezione Calendario, le
+opzioni disponibili si dividono in `available_clothes` (sempre
+visibili) e `available_other` (dentro un `<details>` — "elenco a
+parte", richiesta esplicita — con il conteggio in etichetta). Stessa
+migrazione `_migrate_to_v24`: aggiunge la colonna E ripesca
+automaticamente, una tantum, le categorie già chiamate "vestiti"/
+"abbigliamento"/"vestiario" (case-insensitive) — altrimenti chi
+aggiorna da una versione precedente si ritroverebbe TUTTO nell'elenco
+"altri oggetti" finché non spunta a mano la propria categoria vestiti.
+**Stesso ripescaggio applicato anche al catalogo BASE**
+(`app/seed_data/catalogo_base.json`, `importer.py`): un utente NUOVO
+(non un aggiornamento) deve vedere la stessa cosa — la categoria
+"Vestiti" del catalogo seed ora porta `"is_clothing": true`, letto da
+`import_catalog_from_json`. Nuovo checkbox "Vestiti" nel modulo
+categoria (creazione) e come colonna a sé nella tabella "Categorie"
+(non parte del sistema di colonne ridimensionabili — inserita
+DELIBERATAMENTE come ultima colonna prima delle azioni, per non dover
+rinumerare gli indici delle colonne esistenti già ridimensionabili).
+
+## 4.50. Calendario in tempo reale, luogo e meteo per giorno (v3.14.0)
+
+**Testo troncato nelle card.** Bug reale: `.calendar-option-text
+span:first-child` aveva `text-overflow:ellipsis; white-space:nowrap`,
+tagliando nomi lunghi (oggetto + modello). Tolto: ora il testo va a
+capo (`white-space:normal; word-break:break-word`), colonne più larghe
+(`minmax(230px,1fr)`, prima 190px).
+
+**Riverificata "un uso al giorno".** Non ho trovato un bug di CODICE
+nella logica introdotta in v3.13.0 (i test la confermavano già
+corretta) — ma scrivendo il test
+`test_calendar_ajax_sequential_assigns_never_exceed_single_use_capacity`
+(click ripetuti/sequenziali, come farebbe davvero un utente, via AJAX)
+ho verificato ANCHE quella combinazione specifica: resta corretta.
+Se il problema dovesse ripresentarsi, il sospetto principale ora è
+lato browser (cache, o due schede aperte contemporaneamente con stati
+non sincronizzati) piuttosto che nella logica server, già coperta da
+più angolazioni.
+
+**Tempo reale, senza ricaricare la pagina** (richiesta esplicita). Le
+route del calendario (`assegna`, `rimuovi`, e le due nuove per il
+luogo) ora rispondono in due modi diversi a seconda di come arriva la
+richiesta — vedi `_is_ajax_request()` in `trips/routes.py`, che
+controlla l'header `X-Requested-With: XMLHttpRequest`:
+- **senza** quell'header (form normale, submit nativo del browser):
+  redirect a pagina intera, ESATTAMENTE come prima — chi non ha
+  JavaScript continua a funzionare;
+- **con** quell'header: rispondono con il SOLO frammento HTML dei
+  giorni (`trips/_calendar_days.html`, estratto da `calendar.html` in
+  un file a parte, incluso da entrambi — un'unica fonte di verità),
+  senza redirect.
+
+Lato client, `initCalendarAjax()` in `dashboard.js` intercetta il
+submit di ogni `<form data-calendar-ajax-form>` (delega sull'evento,
+quindi funziona anche sui moduli ricreati dopo un aggiornamento — non
+serve ri-agganciare nulla), lo invia via `fetch` con quell'header, e
+sostituisce TUTTO il contenuto di `[data-calendar-root]` con la
+risposta. Deliberatamente NON un aggiornamento parziale/mirato al solo
+giorno toccato: un'assegnazione "un uso al giorno" può cambiare la
+disponibilità su OGNI ALTRO giorno contemporaneamente (vedi v3.13.0),
+quindi l'unico modo corretto di restare sempre coerenti è
+ricalcolare/ri-renderizzare TUTTI i giorni ad ogni azione, riusando la
+stessa funzione Python (`_build_calendar_days`, estratta dalla vecchia
+`calendar()`) sia per la pagina intera sia per il frammento — mai due
+implementazioni della stessa logica che potrebbero disallinearsi.
+
+**Bug reale trovato SCRIVENDO i test** (non dalla segnalazione
+originale): il blocco meteo/luogo era annidato dentro
+`{% if not has_packed_items %}...{% else %}` — un collaboratore di un
+viaggio condiviso SENZA propri oggetti impacchettati (`has_packed_items`
+è personale, per-utente) non vedeva ALCUNA card giorno, quindi nemmeno
+il meteo/luogo, benché questi ultimi siano condivisi a livello di
+VIAGGIO (vedi sotto). Corretto: le card giorno si renderizzano SEMPRE;
+`has_packed_items` ora controlla solo se mostrare un avviso
+informativo in cima alla pagina, non l'esistenza delle card stesse.
+Lezione: scrivere il test del caso "collaboratore senza propri
+oggetti" ha scoperto un bug di accoppiamento che l'uso normale
+(sempre come proprietario/unico utente) non avrebbe mai fatto emergere.
+
+**Luogo e meteo per giorno** (richiesta esplicita, con vincolo "senza
+pagare API o altro"). Verificato **Open-Meteo** (open-meteo.com):
+gratuito, senza chiave né registrazione, fornisce esattamente
+probabilità di pioggia ORA PER ORA (`precipitation_probability`),
+indice UV (`uv_index`) e temperatura percepita (`apparent_temperature`)
+— le tre grandezze richieste. Anche la geocodifica (cerca un luogo per
+nome) è un endpoint separato dello stesso servizio
+(`geocoding-api.open-meteo.com`), ugualmente gratuito.
+
+- Nuovo modello `TripDayLocation` (`trip_id`, `day`, `place_name`,
+  `latitude`, `longitude`, più `weather_json`/`weather_fetched_at` per
+  la cache) — **a livello di VIAGGIO, non per utente**, a differenza
+  di `TripItem`/`TripItemDayAssignment`: il meteo non dipende da chi
+  lo guarda, e i collaboratori di uno stesso viaggio sono tipicamente
+  nello stesso posto lo stesso giorno — un solo luogo condiviso invece
+  di N copie potenzialmente in contraddizione. Chiunque abbia accesso
+  al viaggio può impostarlo/cambiarlo. Migrazione `_migrate_to_v23`.
+- `app/utils.py::geocode_place`/`fetch_weather_forecast` — stesso
+  pattern già in uso per la copertina dei viaggi via Wikipedia
+  (`urllib.request` della libreria standard, non `requests`: NON è una
+  dipendenza di questo progetto — timeout breve, non solleva mai
+  eccezioni, None/lista vuota in caso di errore). `fetch_weather_forecast`
+  rifiuta subito (senza nemmeno interpellare l'API) un giorno fuori
+  dall'orizzonte di previsione di Open-Meteo (`WEATHER_FORECAST_HORIZON_DAYS
+  = 16`), mostrando invece un messaggio esplicativo.
+- `ensure_weather_cached` — la richiesta a Open-Meteo avviene SOLO se
+  mancante o più vecchia di `WEATHER_CACHE_MAX_AGE_HOURS` (3 ore): non
+  ad ogni apertura della pagina (verificato con un test che conta le
+  chiamate mockate). Se l'API non risponde, riusa la cache esistente
+  (anche se scaduta) piuttosto che mostrare il vuoto.
+- Nuove route: `calendar_search_place` (GET, JSON, per la ricerca
+  mentre si digita), `calendar_set_location`/`calendar_remove_location`
+  (POST, stesso meccanismo AJAX/redirect di assegna/rimuovi sopra).
+- UI: se il giorno non ha un luogo, un campo di ricerca (debounce 350ms,
+  risultati cliccabili); se ce l'ha, riepilogo (percepita min–max, UV
+  massimo) più un `<details>` nativo (niente JS) con la tabella ora per
+  ora — probabilità di pioggia con opacità proporzionale, per un colpo
+  d'occhio immediato senza dover leggere ogni numero.
+
+## 4.49. Calendario: veste grafica, quantità visibili, esclusione oggetti "un uso al giorno" (v3.13.0)
+
+**Veste grafica.** Il modulo "aggiungi" del Calendario era un
+`<select multiple>` nativo — funzionale ma anonimo (niente icone: un
+elemento HTML `<option>` non può contenere markup). Sostituito con una
+griglia di "card" selezionabili (`.calendar-option-card`, checkbox +
+miniatura foto/icona + testo, stesso pattern visivo di
+`.item-photo-thumb` già usato ovunque) — riusa la stessa macro
+`item_icon_or_emoji` del resto dell'app.
+
+**Quantità visibili.** Richiesta esplicita: "vorrei vedere le
+quantità (es. 2 modelli di camicia bianca)". ORA ogni opzione porta,
+sotto il nome, un'etichetta secondaria: `"N in valigia"` (oggetti
+riutilizzabili con più di un'unità posseduta) oppure `"N disponibili"`
+(per gli oggetti a consumo — vedi sotto — riflette quante ne restano
+ancora da assegnare, non il totale posseduto).
+
+**Esclusione "un uso al giorno" per gli oggetti a regola "Per giorno".**
+Richiesta esplicita: "molti oggetti (ma non tutti) vanno usati una
+sola volta al giorno... certamente quelli il cui numero è calcolato
+sui giorni di viaggio". Criterio scelto (deterministico, dato
+esplicitamente dall'utente come caso certo):
+`Item.quantity_rule == QuantityRule.PER_DAY`. Per QUESTI oggetti,
+`app/trips/routes.py::calendar` calcola, per ogni opzione
+(oggetto o singolo modello), quante volte è GIÀ assegnata in TOTALE su
+TUTTO il viaggio (non per singolo giorno) e la nasconde dai giorni
+ancora liberi non appena `assegnate >= impacchettate` — un paio di
+calzini impacchettato in 2 unità sparisce dai giorni liberi dopo
+essere stato assegnato a 2 giorni diversi, qualunque essi siano. Un
+oggetto a regola Manuale/Fissa (es. una giacca, tipicamente
+riutilizzabile) **non ha questo limite**: resta assegnabile a
+qualunque numero di giorni, anche con una sola unità posseduta —
+distinzione esplicitamente richiesta ("ma non tutti"). Applicato
+**sia lato visualizzazione sia lato server** (`calendar_assign`
+ripete lo stesso controllo prima di salvare): un tentativo di
+assegnazione oltre la capienza — es. da una scheda del browser rimasta
+aperta con dati non più aggiornati — viene silenziosamente ignorato,
+non produce un errore che blocca il resto della selezione multipla.
+Nessuna modifica allo schema del database: la "capienza usata" si
+calcola contando le righe `TripItemDayAssignment` già esistenti per
+quella coppia (oggetto, modello) su tutto il viaggio — non serviva una
+colonna quantità dedicata.
+
+**Se in futuro serve estendere l'esclusione ad altri casi** oltre a
+"Per giorno" (l'utente ha lasciato aperta la porta con "ma non
+tutti"): il punto di innesto è la variabile `single_use` dentro
+`calendar()` — oggi `ti.item.quantity_rule == QuantityRule.PER_DAY`,
+un altro criterio (es. un flag esplicito sull'oggetto) si aggiungerebbe
+lì, senza toccare il resto della logica di esclusione/etichettatura,
+già scritta in modo generico rispetto a "cos'è single_use".
+
+## 4.48. Bug reale nel refactor filtri, rifiniture pillole, Calendario con modelli e multi-selezione (v3.12.1)
+
+**Bug grave segnalato, causa reale trovata**: dopo il refactor dei
+filtri in v3.12.0, aggiungere/modificare la quantità di UN QUALUNQUE
+oggetto nel workspace di un viaggio (non solo i modelli — TUTTI gli
+stepper: quantità, mancante, indossato, modelli) mostrava
+sistematicamente "Errore di comunicazione con il server", anche
+quando il salvataggio sul server era andato a buon fine. Causa reale:
+`applyRowUpdate()` chiamava ancora `applyHideCompletedToRow(row)`,
+funzione RIMOSSA proprio in quel refactor (sostituita da
+`applyItemFilters()`) — un riferimento orfano dimenticato, non
+trovato perché non avevo eseguito `grep -n
+"applyHideCompletedToRow"` su TUTTO `dashboard.js` dopo la rimozione.
+L'eccezione JS che ne risultava veniva inghiottita silenziosamente dal
+`.catch()` del fetch (vedi `apiFetch` in app.js: non rilancia mai
+l'errore, risolve sempre con `{ok:false, error:...}` — quindi quel
+`.catch()` può SOLO scattare per un'eccezione dentro il `.then()`
+precedente, mai per un vero errore di rete/server), mostrando un
+messaggio fuorviante ("controlla la connessione") per quello che era
+in realtà un banale bug lato client. **Lezione, già scritta anche nel
+file di verifica**: dopo aver rimosso/rinominato una funzione JS in un
+refactor, cercarne SEMPRE tutte le occorrenze in `dashboard.js` prima
+di considerarlo concluso. Corretto sostituendo la chiamata con
+`applyItemFilters()` (che fa anche di più: ricalcola pure la
+visibilità dei pannelli-categoria, cosa che la vecchia funzione
+per-riga non faceva). Verificato con un nuovo script jsdom permanente
+(`verify_apply_row_update_no_throw.js`) che esegue DAVVERO la funzione
+JS, non solo il codice Python attorno — un test pytest da solo non
+avrebbe mai potuto scoprirlo, dato che pytest non esegue JavaScript.
+
+**Rifiniture pillole filtro valigia.** Le icone (`briefcase`/
+`package`/`backpack`) erano GIÀ collegate a
+`current_user.luggage_type_icon()` (le preferenze del catalogo) fin
+dalla prima implementazione — verificato con un test esplicito che
+imposta icone personalizzate e conferma che le pillole cambiano di
+conseguenza. Quello che mancava davvero era solo la spaziatura tra la
+riga di stato e quella di tipologia valigia: aggiunta un'etichetta
+"Filtra per valigia" con margine sopra, per chiarezza E respiro
+visivo insieme.
+
+### Sezione Calendario: modelli e selezione multipla
+
+**"Devo poter aggiungere molti elementi per giorno."** Il modulo
+"aggiungi" era un `<select>` singolo — un giro di invio PER oggetto.
+Diventato `<select multiple>` (tenendo premuto Ctrl/Cmd si scelgono
+più voci insieme): `trips.calendar_assign` ora accetta
+`request.form.getlist("options")`, applicando ogni voce valida in un
+unico salvataggio — una chiave non riconosciuta (oggetto non più
+impacchettato nel frattempo, o non proprio) viene ignorata SENZA
+bloccare le altre della stessa selezione (comportamento deliberato,
+diverso da un 404 secco: un invio multiplo non deve fallire per
+intero a causa di UNA voce non più valida).
+
+**"Ogni elemento, se presenta dei modelli, devo specificare quale."**
+L'unità assegnabile non è più sempre "l'oggetto": per un oggetto CON
+modelli, ogni modello EFFETTIVAMENTE impacchettato (quantità > 0 in
+una valigia) è una opzione a sé nel `<select>` (es. "Pantaloni — Blu
+scuri" e "Pantaloni — Bianchi" separatamente) — un modello MAI
+impacchettato non compare. Nuova colonna `item_variant_id` su
+`TripItemDayAssignment` (nullable: resta `NULL` per un oggetto senza
+modelli) — **richiede una migrazione con ricostruzione della tabella**
+(`_migrate_to_v22`, stesso motivo/pattern di `_migrate_to_v14`: SQLite
+non permette di modificare un vincolo UNIQUE con `ALTER TABLE`) perché
+`_migrate_to_v21` era già stata pubblicata in v3.12.0 quando è
+arrivata questa richiesta — non si può riscrivere una migrazione già
+in circolazione, va sempre aggiunta una nuova migrazione che parte da
+dove quella vecchia ha lasciato lo schema. Verificata contro un vero
+schema v21 con una riga di dati preesistente, confermando che la
+ricostruzione la preserva.
+
+**"Aggiungi spazi tra i vari giorni."** Causa reale: la classe CSS
+`stack-lg`, usata dal contenitore dei giorni fin dalla primissima
+versione del Calendario, **non esisteva affatto** in `style.css` (solo
+`stack-sm`/`stack-md`) — quindi non c'era ALCUNO spazio tra un giorno
+e l'altro, non solo "poco". Aggiunta la regola mancante
+(`margin-top: 24px`), coerente con le due già esistenti.
+
+## 4.47. Filtri client-side completi, dettaglio valigia, sezione Calendario (v3.12.0)
+
+Quattro richieste, la quarta (Calendario) una funzionalità
+interamente nuova.
+
+**Pillole di stato client-side.** Le pillole "In valigia"/"Da
+comprare"/"Da preparare"/"Non necessario" erano `<a href>` — un giro
+completo al server ad ogni click (bug reale segnalato: "devono
+precaricarsi senza aggiornare tutta la pagina ogni volta che si
+clicca"). `app/trips/routes.py::workspace` non filtra più per stato:
+renderizza SEMPRE tutti gli oggetti dell'utente in questo viaggio.
+Diventate `<button data-status-filter="...">`, filtrate client-side.
+
+**Filtro per tipologia di valigia.** Nuove pillole "Cabina"/"Stiva"/
+"Zaino" (richiesta esplicita), anch'esse client-side. Nuova proprietà
+`TripItem.packed_luggage_types` (somma oggetti semplici + modelli,
+solo quantità > 0) esposta come `data-luggage-types="cabina,zaino"`
+su ogni riga.
+
+**Un'unica funzione di filtro, non quattro indipendenti.** Prima
+ricerca testuale e toggle "nascondi già in valigia/non necessari"
+toggleavano ciascuno la PROPRIA classe CSS, ricalcolando la
+visibilità dei pannelli-categoria solo in base a SE STESSI —
+aggiungere le nuove pillole senza riscrivere quella logica avrebbe
+significato un QUINTO meccanismo indipendente, con tutti i rischi di
+disallineamento che comporta. Riscritte in
+`isItemRowVisible(row)`/`applyItemFilters()` (dashboard.js): una sola
+funzione valuta OGNI filtro attivo per ogni riga, un solo class
+toggle (`is-filtered-out`), un solo ricalcolo dei pannelli
+(`is-hidden-by-filters`). **Se in futuro se ne aggiunge un altro,
+basta un controllo in più dentro `isItemRowVisible`** — non serve
+toccare gli altri filtri né duplicare il ricalcolo dei pannelli.
+Il riordino trascinabile (`data-reorderable`) non è più condizionato
+da alcun filtro server-side (non esiste più): resta sempre attivo,
+verificato sicuro perché la lista COMPLETA resta sempre nel DOM (solo
+nascosta via CSS) anche a filtri attivi.
+
+**Dettaglio valigia: cosa c'è dentro e chi l'ha messo.** Cliccando su
+una riga valigia nella carta d'imbarco (`.bp-luggage-row`, ora
+`role="button" tabindex="0"`) si apre lo STESSO pannello overlay già
+usato per il dettaglio di un oggetto (`initDetailPanel` in
+dashboard.js, esteso per intercettare anche
+`[data-luggage-detail-trigger]`) — nuova route
+`trips.luggage_detail_panel` (`/viaggi/<id>/valigia/<trip_luggage_id>/dettaglio`),
+nuovo frammento `_luggage_detail_panel.html`. Per una valigia
+CONDIVISA, elenca il contributo di TUTTI i collaboratori (stesso
+criterio già usato da `trip_stats` per il peso: `TripItemQty` NON
+filtrata per utente), con accanto chi ce l'ha messo
+(`trip_item.user.display_name`) — controllo accessi: solo il
+proprietario della valigia o chi ce l'ha condivisa (403 altrimenti).
+
+**Nuova sezione "Calendario"** (`/viaggi/<id>/calendario`, pulsante
+nell'intestazione del workspace): associa gli oggetti GIÀ
+impacchettati in una valigia ai singoli giorni del viaggio. Nuovo
+modello `TripItemDayAssignment` (`trip_item_id`, `day`, UNIQUE sulla
+coppia) — **deliberatamente senza colonna `quantity`**: non è un
+secondo inventario che consuma unità, è una pianificazione "cosa
+usare quando" — lo stesso oggetto (es. gli stessi jeans) può comparire
+in PIÙ giorni contemporaneamente, senza alcun vincolo che lo impedisca.
+Personale come il pannello Valigia: ogni collaboratore pianifica i
+PROPRI oggetti sui PROPRI giorni (`TripItem.user_id`, stesso
+isolamento di sempre). Solo gli oggetti con `total_qty > 0` o
+`variants_total_qty > 0` (impacchettati DAVVERO in una valigia — non
+solo "obiettivo impostato") sono assegnabili, per costruzione: un
+oggetto ancora "da comprare" non compare nemmeno nella `<select>`.
+Nuova migrazione `_migrate_to_v21` (crea `trip_item_day_assignments`,
+verificata contro un vero schema precedente, non solo un db di test
+già aggiornato). **Assegnazione/rimozione sono form POST con redirect
+tradizionale, non AJAX** — scelta deliberata per contenere lo scope di
+una funzionalità già ampia: se in futuro si vuole un'esperienza senza
+ricaricamento pagina anche qui, il pattern da seguire è lo stesso già
+usato per gli altri filtri client-side di questa stessa versione.
 
 ## 4.46. Icone Lab: bug reale nella chiave (kebab vs PascalCase); Safari e "Nome oggetto" (v3.11.1)
 

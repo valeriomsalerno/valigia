@@ -29,6 +29,14 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.17.0.md](CHANGELOG-3.17.0.md)** — 17 settembre 2026. Filtro "Da indossare" e titoli sui filtri.
+- **[CHANGELOG-3.16.0.md](CHANGELOG-3.16.0.md)** — 17 settembre 2026. Corretto per davvero il limite di utilizzo.
+- **[CHANGELOG-3.15.0.md](CHANGELOG-3.15.0.md)** — 16 settembre 2026. Modelli condivisi, meteo unificato, più luoghi.
+- **[CHANGELOG-3.14.0.md](CHANGELOG-3.14.0.md)** — 16 settembre 2026. Calendario in tempo reale, luogo e meteo.
+- **[CHANGELOG-3.13.0.md](CHANGELOG-3.13.0.md)** — 16 settembre 2026. Calendario: veste grafica e quantità.
+- **[CHANGELOG-3.12.1.md](CHANGELOG-3.12.1.md)** — 16 settembre 2026. Corretto un bug grave, rifinito il Calendario.
+- **[CHANGELOG-3.12.0.md](CHANGELOG-3.12.0.md)** — 13 settembre 2026. Filtri istantanei, dettaglio valigia, Calendario.
+- **[CHANGELOG-3.11.1.md](CHANGELOG-3.11.1.md)** — 13 settembre 2026. Icone Lab corrette, Safari e "Nome oggetto".
 - **[CHANGELOG-3.11.0.md](CHANGELOG-3.11.0.md)** — 13 settembre 2026. Icone "Lab", emoji, storico più compatto.
 - **[CHANGELOG-3.10.0.md](CHANGELOG-3.10.0.md)** — 13 settembre 2026. Foto non ritagliate, icona Lucide per oggetti senza foto.
 - **[CHANGELOG-3.9.2.md](CHANGELOG-3.9.2.md)** — 13 settembre 2026. Tre rifiniture sulla pagina di un oggetto.
