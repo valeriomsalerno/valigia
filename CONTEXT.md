@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.23.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.24.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,36 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.60. Verifica in due passaggi (v3.24.0)
+
+**Cosa.** TOTP (RFC 6238, SHA-1, 6 cifre, 30 s) facoltativo per utente.
+`app/totp.py` contiene il calcolo (nessuna dipendenza; vettori della RFC
+in `tests/test_two_factor.py`) e il QR (libreria `segno`, SVG in pagina).
+
+**Dati (migrazione v29).** `users.totp_enabled`, `totp_secret` (base32,
+in chiaro: serve all'app per calcolare i codici, come per ogni
+implementazione TOTP), `totp_last_counter` (un codice non vale due
+volte), `totp_recovery_hashes` (JSON di SHA-256 dei 10 codici di
+riserva; i codici hanno ~50 bit casuali).
+
+**Accesso.** `auth.login`: a password giusta, se `totp_enabled`, NON
+chiama `login_user`: mette in sessione `2fa_user_id`/`2fa_started`/
+`2fa_next` e manda a `auth.login_second_step` (`/login/codice`), valido
+10 minuti. Solo lì, a codice giusto, `_complete_login`. I codici errati
+incrementano `failed_login_count` (stesso blocco delle password); il
+conteggio si azzera solo ad accesso completato.
+
+**Gestione.** `auth.two_factor` (`/account/due-passaggi`), un solo
+indirizzo con `action` = prepara / attiva / annulla / rigenera /
+disattiva; ogni azione tranne "annulla" chiede la password. La chiave
+in preparazione vive in sessione finché non è confermata.
+`users.reset_two_factor` (solo admin), CLI `disattiva-due-passaggi`;
+`reset-admin-password` la spegne.
+
+**Non fatto.** Nessun obbligo per gli amministratori; nessun
+"ricorda questo dispositivo" (la sessione dura già a lungo, il codice
+si chiede solo a un nuovo accesso).
 
 ## 4.59. Controllo dei riferimenti tra tabelle (v3.23.0)
 

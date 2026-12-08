@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Codice di verifica — {{ app_name }}{% endblock %}
+{% block content %}
+<div class="auth-wrap" style="margin: -28px -20px -80px;">
+  <div class="auth-card">
+    <div class="auth-brand"><i data-lucide="shield-check" class="icon"></i> Verifica</div>
+    <p class="auth-sub">Apri la tua app di autenticazione e inserisci il codice a 6 cifre di {{ app_name }}.</p>
+
+    <form method="post" novalidate>
+      {{ form.hidden_tag() }}
+      <div class="form-grid">
+        <div class="form-row">
+          {{ form.code.label }}
+          {# one-time-code: iPhone e Android propongono il codice da soli sopra la tastiera. #}
+          {{ form.code(autofocus=true, autocomplete="one-time-code", inputmode="text", autocapitalize="none", autocorrect="off", spellcheck="false", placeholder="123456") }}
+          {% for e in form.code.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
+          <p class="hint">Non hai il telefono? Scrivi qui uno dei tuoi codici di riserva.</p>
+        </div>
+      </div>
+      {{ form.submit(class_="btn btn-primary") }}
+    </form>
+    <p class="text-sm" style="text-align:center; margin-top:18px; margin-bottom:0;">
+      <a href="{{ url_for('auth.login') }}">Torna all'accesso</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

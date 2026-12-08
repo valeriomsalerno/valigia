@@ -23,3 +23,6 @@ psutil==6.1.0
 # solo a leggere le foto HEIC dell'iPhone.
 Pillow==13.0.0
 pillow-heif==1.9.0
+
+# Codice QR per attivare la verifica in due passaggi (app/totp.py).
+segno==1.6.6

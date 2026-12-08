@@ -102,6 +102,18 @@ def toggle_active(user_id):
     return redirect(url_for("users.list_users"))
 
 
+@users_bp.route("/<int:user_id>/disattiva-due-passaggi", methods=["POST"])
+@login_required
+@admin_required
+def reset_two_factor(user_id):
+    """Per chi ha perso il telefono E i codici di riserva: l'amministratore spegne la verifica, l'utente la riattiverà."""
+    user = User.query.get_or_404(user_id)
+    user.disable_two_factor()
+    db.session.commit()
+    flash(f'Verifica in due passaggi disattivata per "{user.username}".', "success")
+    return redirect(url_for("users.list_users"))
+
+
 @users_bp.route("/<int:user_id>/reset-password", methods=["POST"])
 @login_required
 @admin_required

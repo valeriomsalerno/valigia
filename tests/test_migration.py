@@ -166,6 +166,11 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
         assert saved.execute("SELECT quantity FROM trip_item_qty WHERE id = 1").fetchone()[0] == 5
         saved.close()
 
+        # --- v3.24.0: colonne della verifica in due passaggi, spenta per chi c'era già.
+        from app.models import User as _User
+        for _u in _User.query.all():
+            assert _u.totp_enabled is False and _u.totp_secret is None
+
         # --- v3.19.0: trip_items.item_id ora può essere vuoto (viaggi
         # conclusi il cui oggetto è stato eliminato dal catalogo). ------------
         info = {r[1]: r for r in db.session.execute(db.text("PRAGMA table_info(trip_items)")).fetchall()}

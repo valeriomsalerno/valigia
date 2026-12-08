@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}Verifica in due passaggi — {{ app_name }}{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1><i data-lucide="shield-check" class="icon" style="vertical-align:-0.1em;"></i> Verifica in due passaggi</h1>
+    <p>Oltre alla password, per entrare serve un codice a 6 cifre generato dal tuo telefono.</p>
+  </div>
+</div>
+
+{% if recovery_codes %}
+<div class="card" style="margin-bottom:20px; border-color:var(--brass-600);">
+  <h3 style="font-size:16px; margin-bottom:8px;"><i data-lucide="life-buoy" class="icon"></i> I tuoi codici di riserva</h3>
+  <p class="text-sm" style="margin-bottom:12px;">
+    <strong>Salvali adesso: non verranno più mostrati.</strong> Ognuno vale una volta sola e ti fa entrare
+    se non hai il telefono con te. Tienili dove tieni le cose importanti (non solo sul telefono).
+  </p>
+  <pre data-recovery-codes style="font-size:15px; line-height:1.8; background:var(--paper); border:1px solid var(--line); border-radius:8px; padding:12px 16px; margin:0; columns:2; max-width:340px;">{% for c in recovery_codes %}{{ c }}
+{% endfor %}</pre>
+</div>
+{% endif %}
+
+<div class="card" style="max-width:560px;">
+  {% if current_user.totp_enabled %}
+
+  <p style="margin-bottom:6px;"><span class="status-pill status-pill--verde"><i data-lucide="check" class="icon" style="width:12px;height:12px;"></i> Attiva</span></p>
+  <p class="text-sm text-muted" style="margin-bottom:20px;">
+    Codici di riserva ancora utilizzabili: <strong>{{ current_user.recovery_codes_left }}</strong>.
+    {% if current_user.recovery_codes_left <= 3 %}Te ne restano pochi: creane di nuovi.{% endif %}
+  </p>
+
+  <form method="post" style="margin-bottom:24px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="rigenera">
+    <div class="form-row">
+      <label for="pw-rigenera">Password attuale</label>
+      <input type="password" id="pw-rigenera" name="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-ghost btn-sm"><i data-lucide="refresh-cw" class="icon"></i> Crea nuovi codici di riserva</button>
+  </form>
+
+  <form method="post" onsubmit="return confirm('Disattivare la verifica in due passaggi? Per entrare basterà di nuovo la sola password.');"
+        style="border-top:1px solid var(--line); padding-top:20px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="disattiva">
+    <div class="form-row">
+      <label for="pw-disattiva">Password attuale</label>
+      <input type="password" id="pw-disattiva" name="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-ghost btn-sm" style="color:var(--rosso, #b3261e);"><i data-lucide="shield-off" class="icon"></i> Disattiva</button>
+  </form>
+
+  {% elif setup %}
+
+  <ol style="padding-left:20px; margin-bottom:16px; line-height:1.7;">
+    <li>Apri un'app di autenticazione sul telefono (Google Authenticator, Microsoft Authenticator, Password di iPhone, 1Password…).</li>
+    <li>Aggiungi un nuovo account inquadrando questo codice:</li>
+  </ol>
+  <div style="background:#fff; display:inline-block; padding:8px; border-radius:8px; border:1px solid var(--line);">{{ setup.qr_svg | safe }}</div>
+  <p class="text-sm text-muted" style="margin:10px 0 20px;">
+    Non riesci a inquadrarlo? Inserisci a mano questa chiave:<br>
+    <code style="font-size:14px; user-select:all;">{{ setup.secret }}</code>
+  </p>
+
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="attiva">
+    <div class="form-row">
+      <label for="code">3. Scrivi il codice a 6 cifre che l'app mostra adesso</label>
+      <input type="text" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required autofocus>
+    </div>
+    <div class="form-row">
+      <label for="pw-attiva">Password attuale</label>
+      <input type="password" id="pw-attiva" name="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-brass"><i data-lucide="shield-check" class="icon"></i> Attiva</button>
+  </form>
+  <form method="post" style="margin-top:10px;">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="annulla">
+    <button type="submit" class="btn btn-ghost btn-sm">Annulla</button>
+  </form>
+
+  {% else %}
+
+  <p style="margin-bottom:6px;"><span class="status-pill status-pill--grigio">Non attiva</span></p>
+  <p class="text-sm text-muted" style="margin-bottom:20px;">
+    Se qualcuno scoprisse la tua password, senza il tuo telefono non potrebbe comunque entrare.
+    Ti servirà un'app di autenticazione; riceverai anche dei codici di riserva per quando il telefono non c'è.
+  </p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="prepara">
+    <div class="form-row">
+      <label for="pw-prepara">Password attuale</label>
+      <input type="password" id="pw-prepara" name="password" autocomplete="current-password" required>
+    </div>
+    <button type="submit" class="btn btn-brass"><i data-lucide="shield-check" class="icon"></i> Attiva la verifica in due passaggi</button>
+  </form>
+
+  {% endif %}
+</div>
+{% endblock %}

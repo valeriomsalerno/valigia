@@ -7,6 +7,10 @@ dentro il container (o nel virtualenv locale).
     flask reset-admin-password <nuova_password>
         Reimposta la password del primo utente amministratore trovato.
 
+    flask disattiva-due-passaggi <utente>
+        Spegne la verifica in due passaggi di un utente che ha perso
+        telefono e codici di riserva.
+
     flask backup [--cartella DIR] [--conserva N]
         Crea un backup COMPLETO (.zip: database + foto + copertine) —
         pensato per essere lanciato da cron, vedi README.
@@ -38,8 +42,30 @@ def register_cli(app: Flask) -> None:
         admin.must_change_password = True
         admin.failed_login_count = 0
         admin.last_failed_login_at = None
+        # È il comando di chi è rimasto chiuso fuori: deve bastare da solo
+        # a rientrare, anche se il telefono con i codici non c'è più.
+        had_two_factor = admin.totp_enabled
+        admin.disable_two_factor()
         db.session.commit()
         click.echo(f'Password di "{admin.username}" reimpostata. Al prossimo login verrà richiesto il cambio.')
+        if had_two_factor:
+            click.echo("La verifica in due passaggi è stata disattivata: riattivala dalle Impostazioni.")
+
+    @app.cli.command("disattiva-due-passaggi")
+    @click.argument("username")
+    def disable_two_factor(username):
+        """Disattiva la verifica in due passaggi di un utente (telefono e codici di riserva persi)."""
+        from app.extensions import db
+        from app.models import User
+
+        user = User.query.filter_by(username=username).first()
+        if user is None:
+            raise click.ClickException(f'Nessun utente "{username}".')
+        user.disable_two_factor()
+        user.failed_login_count = 0
+        user.last_failed_login_at = None
+        db.session.commit()
+        click.echo(f'Verifica in due passaggi disattivata per "{user.username}".')
 
     @app.cli.command("import-notion")
     @click.argument("csv_path")

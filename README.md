@@ -182,6 +182,7 @@ docker compose logs -f                                    # log
 docker compose up -d --build                               # aggiorna
 docker compose exec valigia flask reset-admin-password "x"  # password admin dimenticata (o admin bloccato)
 docker compose exec valigia flask backup                    # backup completo in data/backups/
+docker compose exec valigia flask disattiva-due-passaggi mario  # telefono e codici di riserva persi
 ```
 
 ## Sviluppo locale (senza Docker)

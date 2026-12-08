@@ -8,45 +8,32 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.23.0 — 9 dicembre 2026 — Il database controlla da solo che i dati siano coerenti
+## v3.24.0 — 9 dicembre 2026 — Verifica in due passaggi
 
-### Da sapere quando aggiorni
+### Nuovo: accesso con il codice del telefono
 
-Al primo avvio il database viene riordinato (migrazione 28), dopo la
-solita copia di sicurezza automatica in `data/backups/`. Nel log deve
-comparire una riga `Schema v28: ricostruite … tabelle`. Se invece
-compare `Schema v28 NON applicato` o `Controllo dei riferimenti tra
-tabelle: NON attivato`, l'app funziona esattamente come prima: non è
-stato modificato nulla, e il motivo è scritto in quella riga.
+Dal menu **Impostazioni → Verifica in due passaggi** ogni utente può
+chiedere che, oltre alla password, per entrare serva un codice a 6 cifre
+generato da un'app di autenticazione (Google Authenticator, Microsoft
+Authenticator, Password di iPhone, 1Password…). Se qualcuno scoprisse la
+password, senza il telefono non entrerebbe comunque.
 
-### Robustezza
+- **È facoltativa** e ognuno la attiva per sé: chi non la attiva entra
+  come prima.
+- **Attivazione:** si inquadra un codice QR con l'app e si conferma con
+  il primo codice. Vengono poi mostrati **10 codici di riserva**, una
+  volta sola: vanno salvati, servono a entrare quando il telefono non
+  c'è (ognuno vale una volta).
+- **Telefono perso e codici di riserva persi:** un amministratore può
+  spegnere la verifica dalla pagina Utenti (clic sull'etichetta "Due
+  passaggi"). Se a restare fuori è l'amministratore:
+  `docker compose exec valigia flask disattiva-due-passaggi <utente>`
+  (anche `flask reset-admin-password` la spegne).
+- I codici sbagliati contano per il blocco dopo troppi tentativi, come
+  le password sbagliate. Attivare, disattivare e rigenerare i codici di
+  riserva richiede la password.
 
-Fino a oggi era solo il codice dell'app a garantire che, per esempio,
-una quantità in valigia appartenesse a un oggetto e a una valigia
-esistenti; il database accettava qualunque cosa. Ora è il database
-stesso a rifiutare un dato che punta a qualcosa che non esiste: un
-errore nel codice non può più lasciare in giro dati "orfani".
+Il codice QR viene disegnato dall'app stessa: la chiave non passa da
+nessun servizio esterno.
 
-Per poterlo fare, questa versione:
-
-- elimina due tabelle rimaste dalle primissime versioni dell'app, non
-  più usate da anni (i loro dati erano già stati trasferiti allora);
-- ricostruisce le tabelle che versioni precedenti avevano creato senza
-  dichiarare i collegamenti con le altre;
-- toglie le poche righe che puntavano a dati inesistenti (invisibili
-  nell'app; ognuna è elencata nel log).
-
-### Corretto
-
-Attivando il controllo sono emersi due difetti veri, ora corretti:
-
-- eliminando un viaggio, i luoghi del suo Calendario restavano nel
-  database per sempre;
-- eliminando un modello di un oggetto, le sue assegnazioni ai giorni
-  del Calendario restavano nel database (ora spariscono; in un viaggio
-  concluso restano, con il nome di allora).
-
-Per spegnere il controllo in caso di problemi:
-`VALIGIA_CONTROLLO_RIFERIMENTI=0` nel file `.env`, poi riavvia.
-
-Vedi `CONTEXT.md`, sezione 4.59, per i dettagli tecnici.
+Vedi `CONTEXT.md`, sezione 4.60, per i dettagli tecnici.

@@ -65,6 +65,12 @@ class LoginForm(FlaskForm):
     submit = SubmitField("Accedi")
 
 
+class SecondStepForm(FlaskForm):
+    # Niente lunghezza fissa: qui si può scrivere anche un codice di riserva.
+    code = StringField("Codice", validators=[DataRequired(), Length(max=40)])
+    submit = SubmitField("Verifica")
+
+
 class ChangePasswordForm(FlaskForm):
     current_password = PasswordField("Password attuale", validators=[DataRequired()])
     new_password = PasswordField("Nuova password", validators=[DataRequired(), _PASSWORD_LENGTH])

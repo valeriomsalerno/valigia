@@ -77,6 +77,17 @@ class User(UserMixin, db.Model):
     failed_login_count = db.Column(db.Integer, default=0, nullable=False)
     last_failed_login_at = db.Column(db.DateTime, nullable=True)
 
+    # Verifica in due passaggi (vedi app/totp.py e auth/routes.py).
+    # Facoltativa, la attiva ciascun utente per sé. `totp_secret` è la
+    # chiave condivisa con l'app di autenticazione; `totp_last_counter`
+    # ricorda l'ultimo codice accettato, perché non si possa riusare;
+    # `totp_recovery_hashes` è l'elenco (JSON) delle impronte dei codici
+    # di riserva non ancora usati.
+    totp_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    totp_secret = db.Column(db.String(64), nullable=True)
+    totp_last_counter = db.Column(db.Integer, nullable=True)
+    totp_recovery_hashes = db.Column(db.Text, nullable=True)
+
     LOGIN_MAX_FAILURES = 5
     LOGIN_LOCK_MAX_MINUTES = 15
 
@@ -184,6 +195,57 @@ class User(UserMixin, db.Model):
 
     def set_password(self, raw_password: str) -> None:
         self.password_hash = generate_password_hash(raw_password)
+
+    # --- Verifica in due passaggi -------------------------------------------
+    @property
+    def recovery_codes_left(self) -> int:
+        import json
+        return len(json.loads(self.totp_recovery_hashes or "[]"))
+
+    def enable_two_factor(self, secret: str, counter: int) -> list:
+        """Attiva la verifica con questa chiave e ritorna i codici di riserva IN CHIARO (l'unica volta in cui esistono)."""
+        self.totp_secret = secret
+        self.totp_enabled = True
+        self.totp_last_counter = counter
+        return self.new_recovery_codes()
+
+    def new_recovery_codes(self) -> list:
+        import json
+        from app import totp
+
+        codes = totp.generate_recovery_codes()
+        self.totp_recovery_hashes = json.dumps([totp.hash_recovery_code(c) for c in codes])
+        return codes
+
+    def disable_two_factor(self) -> None:
+        self.totp_enabled = False
+        self.totp_secret = None
+        self.totp_last_counter = None
+        self.totp_recovery_hashes = None
+
+    def verify_second_factor(self, code: str) -> str | None:
+        """
+        Controlla il secondo passaggio: il codice a 6 cifre dell'app
+        oppure un codice di riserva. Ritorna "app" o "riserva" (e
+        aggiorna lo stato: il codice appena usato non vale più), None
+        se il codice è sbagliato. Chi chiama deve fare il commit.
+        """
+        import json
+        from app import totp
+
+        if not self.totp_enabled or not self.totp_secret:
+            return None
+        counter = totp.verify(self.totp_secret, code, self.totp_last_counter)
+        if counter is not None:
+            self.totp_last_counter = counter
+            return "app"
+        hashes = json.loads(self.totp_recovery_hashes or "[]")
+        candidate = totp.hash_recovery_code(code)
+        if len(totp.normalize_recovery_code(code)) == 10 and candidate in hashes:
+            hashes.remove(candidate)
+            self.totp_recovery_hashes = json.dumps(hashes)
+            return "riserva"
+        return None
 
     def check_password(self, raw_password: str) -> bool:
         return check_password_hash(self.password_hash, raw_password)

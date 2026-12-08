@@ -111,6 +111,7 @@
           </button>
           <div class="dropdown-submenu" data-submenu>
             <a href="{{ url_for('auth.change_password') }}"><i data-lucide="key-round" class="icon"></i> Cambia password</a>
+            <a href="{{ url_for('auth.two_factor') }}"><i data-lucide="shield-check" class="icon"></i> Verifica in due passaggi</a>
             <a href="{{ url_for('settings.catalog_prefs') }}"><i data-lucide="palette" class="icon"></i> Preferenze catalogo</a>
             <a href="{{ url_for('settings.nav_order') }}"><i data-lucide="arrow-up-down" class="icon"></i> Ordine del menu</a>
             {% if current_user.is_admin %}

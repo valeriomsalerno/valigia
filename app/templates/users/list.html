@@ -29,6 +29,15 @@
           {% if u.active %}<span class="status-pill status-pill--verde">Attivo</span>
           {% else %}<span class="status-pill status-pill--grigio">Disattivato</span>{% endif %}
           {% if u.must_change_password %}<span class="status-pill status-pill--giallo">Password da cambiare</span>{% endif %}
+          {% if u.totp_enabled %}
+          <form method="post" action="{{ url_for('users.reset_two_factor', user_id=u.id) }}" style="display:inline;"
+                onsubmit="return confirm({{ ('Disattivare la verifica in due passaggi di ' ~ u.username ~ '? Serve solo se ha perso telefono e codici di riserva.') | tojson | forceescape }});">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="status-pill status-pill--azzurro" style="cursor:pointer;" title="Clicca per disattivarla (telefono perso)">
+              <i data-lucide="shield-check" class="icon" style="width:12px;height:12px;"></i> Due passaggi
+            </button>
+          </form>
+          {% endif %}
         </td>
         <td>
           <form method="post" action="{{ url_for('users.reset_password', user_id=u.id) }}"
