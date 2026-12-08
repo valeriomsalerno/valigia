@@ -2275,3 +2275,45 @@ body.editing-table-columns .col-resize-handle { display: block; }
 .settings-link-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .settings-link-text strong { font-weight: 600; }
 .settings-link-text small { color: var(--ink-500); font-size: 12.5px; }
+
+/* -------------------------------------------------------------------------
+   Telefono: pulsanti della barra in alto al centro (v3.26.1)
+   -------------------------------------------------------------------------
+   Su alcuni iPhone ora, batteria e rete stanno in una capsula verticale
+   nell'angolo in alto a destra, sempre visibile e disegnata SOPRA la
+   pagina: copriva il pulsante dell'utente, che non si riusciva più a
+   premere. Menu, ricerca e utente stanno quindi al centro dello
+   schermo (le colonne ai lati sono uguali; quella sinistra si allarga
+   solo se il nome dell'app non ci sta) e l'angolo destro resta libero. */
+@media (max-width: 860px) {
+  .topbar-inner {
+    display: grid;
+    grid-template-columns: minmax(max-content, 1fr) auto auto auto 1fr;
+    column-gap: 10px;
+  }
+  .topbar-inner > .brand { grid-column: 1; grid-row: 1; justify-self: start; }
+  .topbar-inner > .nav-toggle { grid-column: 2; grid-row: 1; margin-left: 0; }
+  .topbar-inner > .topbar-search { grid-column: 3; grid-row: 1; margin-left: 0; }
+  .topbar-inner > .dropdown.user-menu { grid-column: 4; grid-row: 1; margin-left: 0; }
+  .topbar-inner > .topbar-offline { grid-column: 5; grid-row: 1; justify-self: start; }
+}
+
+/* Barra sottile in cima mentre arriva la pagina successiva (v3.26.1):
+   un tocco su un link deve dare subito un segno, anche se la pagina
+   arriva dopo mezzo secondo. Vedi initPageLoadingBar in app.js. */
+.page-loading-bar {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: 0;
+  height: 3px;
+  width: 0;
+  background: var(--brass-600);
+  z-index: 70;
+  opacity: 0;
+  pointer-events: none;
+}
+.page-loading-bar.is-loading {
+  opacity: 1;
+  width: 85%;
+  transition: width 2.5s cubic-bezier(0.1, 0.7, 0.2, 1), opacity 0.1s;
+}

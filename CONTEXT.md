@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.26.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.26.1** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,31 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.63. Barra in alto centrata e velocità (v3.26.1)
+
+Ritorno indietro: etichetta `stabile-3.26.0` (nessuna modifica al database).
+
+**Barra in alto sul telefono.** Sotto gli 860px `.topbar-inner` è una
+griglia `minmax(max-content,1fr) auto auto auto 1fr`: menu, lente e
+utente al centro, il badge offline (`.topbar-offline`) nella colonna
+destra. Motivo: su alcuni iPhone la capsula di sistema (ora, batteria)
+sta in alto a destra, sopra la pagina, e copriva il pulsante utente.
+Non mettere controlli nell'angolo in alto a destra su telefono.
+
+**Cache dei file statici.** `_register_request_timing` in
+`app/__init__.py`: i file in `/static/` con `?v=` o sotto `vendor/`
+hanno `Cache-Control: public, max-age=31536000, immutable`, e il service
+worker li serve prima dalla sua cache (che cambia nome a ogni versione).
+Un file statico nuovo va quindi richiamato con `?v={{ app_version }}`,
+oppure, se in vendor/, con la versione nel nome.
+
+**Misure.** Ogni risposta ha `Server-Timing` (`app;dur=…`, numero di
+query); oltre `SLOW_REQUEST_MS` (500) il log scrive "Pagina lenta".
+
+**Barra di caricamento.** `initPageLoadingBar` in app.js: al click su
+un link interno (o all'invio di un modulo) non annullato da altri
+script; si spegne a `pageshow` o dopo 10 secondi.
 
 ## 4.62. Navigazione: sezioni del viaggio, filtri, ricerca, Impostazioni (v3.26.0)
 

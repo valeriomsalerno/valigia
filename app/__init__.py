@@ -80,6 +80,9 @@ def create_app(config_name: str | None = None) -> Flask:
 
     _register_service_worker(app)
 
+    # --- Tempi di risposta e cache dei file statici (v3.26.1) ---------------
+    _register_request_timing(app)
+
     # --- Comandi CLI personalizzati -----------------------------------------
     from app.cli import register_cli
     register_cli(app)
@@ -197,6 +200,24 @@ self.addEventListener("fetch", (event) => {{
   // un token o un numero vecchi sono peggio di nessuna risposta.
   if (url.pathname.startsWith("/api/") || url.pathname.endsWith("/stats-live")) return;
 
+  // File statici con la versione nell'indirizzo (?v=… o vendor/…-x.y.z):
+  // non cambiano mai, quindi prima la copia sul telefono e la rete solo
+  // se manca. Prima passavano dalla rete a ogni pagina, e dopo le 4 ore
+  // di validità ognuno costava un viaggio fino al server (v3.26.1). Una
+  // nuova versione dell'app cambia CACHE_NAME, e la cache vecchia sparisce.
+  if (url.pathname.startsWith("/static/") && (url.searchParams.has("v") || url.pathname.includes("/vendor/"))) {{
+    event.respondWith(
+      caches.match(req).then((cached) => cached || fetch(req).then((res) => {{
+        if (res && res.status === 200) {{
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+        }}
+        return res;
+      }}))
+    );
+    return;
+  }}
+
   event.respondWith(
     fetch(req)
       .then((res) => {{
@@ -217,6 +238,53 @@ self.addEventListener("fetch", (event) => {{
 }});
 """.strip()
         return Response(content, mimetype="application/javascript")
+
+
+def _register_request_timing(app: Flask) -> None:
+    """
+    Due cose per la velocità percepita (v3.26.1, segnalato: "ogni pagina
+    arriva dopo circa un secondo").
+
+    1. Misura: ogni risposta porta `Server-Timing` (millisecondi spesi dal
+       server e numero di query), e una pagina più lenta di
+       SLOW_REQUEST_MS finisce nel log come "Pagina lenta". Serve a capire
+       quanta parte dell'attesa è del server e quanta della rete, senza
+       dover indovinare: in produzione basta
+       `docker compose logs | grep "Pagina lenta"`.
+    2. File statici con la versione nell'indirizzo (`?v=…` o la cartella
+       vendor/, con la versione nel nome): validi un anno. Prima valevano
+       4 ore, poi a ogni pagina il telefono richiedeva al server stili,
+       script e icone per sapere se erano cambiati.
+    """
+    import time
+    from flask import g, request, has_request_context
+    from sqlalchemy import event
+
+    with app.app_context():
+        @event.listens_for(db.engine, "before_cursor_execute")
+        def _count_query(conn, cursor, statement, parameters, context, executemany):
+            if has_request_context():
+                g._valigia_queries = g.get("_valigia_queries", 0) + 1
+
+    @app.before_request
+    def _start_timer():
+        g._valigia_started = time.perf_counter()
+
+    @app.after_request
+    def _timing_and_static_cache(response):
+        if request.endpoint == "static":
+            if "v" in request.args or "/vendor/" in request.path:
+                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            return response
+        started = g.get("_valigia_started")
+        if started is None:
+            return response
+        ms = (time.perf_counter() - started) * 1000
+        queries = g.get("_valigia_queries", 0)
+        response.headers["Server-Timing"] = f'app;dur={ms:.0f}, db;desc="{queries} query"'
+        if ms >= app.config.get("SLOW_REQUEST_MS", 500):
+            app.logger.warning("Pagina lenta: %s %s %.0f ms (%d query)", request.method, request.path, ms, queries)
+        return response
 
 
 def _init_database_with_lock(app: Flask) -> None:
