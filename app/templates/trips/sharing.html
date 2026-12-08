@@ -1,15 +1,15 @@
 {% extends "base.html" %}
+{% from "trips/_trip_nav.html" import trip_nav with context %}
 {% block title %}Condividi "{{ trip.destination }}" — {{ app_name }}{% endblock %}
 {% block content %}
+
+{{ trip_nav(trip, 'condividi') }}
 
 <div class="page-header">
   <div>
     <h1>Condividi "{{ trip.destination }}"</h1>
     <p>Gli utenti con cui condividi possono vedere e spuntare i propri oggetti di questo viaggio (ognuno ha una lista personale) e vedere/gestire la lista della spesa condivisa, ma non modificarne data, meta o bagagli.</p>
   </div>
-  <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="arrow-left" class="icon"></i> Torna al viaggio
-  </a>
 </div>
 
 <div class="card" style="padding:0; margin-bottom:22px; max-width:520px;">

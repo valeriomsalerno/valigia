@@ -1,0 +1,74 @@
+{#
+  Barra delle sezioni di un viaggio (v3.26.0): la STESSA riga di schede in
+  tutte le pagine di un viaggio — Lista, Spesa, Calendario, Valigie — più
+  un menu "⋯" per le azioni meno frequenti.
+
+  Perché: prima Valigie, Calendario, Condividi e Modifica erano pulsantini
+  in alto a destra del viaggio, mentre Lista e Spesa erano schede più in
+  basso; da Calendario o Valigie si tornava solo con "Torna al viaggio".
+
+  Nel workspace Lista e Spesa sono <button> che cambiano pannello senza
+  ricaricare (vedi initMainTabs in dashboard.js): solo lì la barra porta
+  `data-main-tabs`, che il JS usa anche per riconoscere il workspace
+  (scroll, lista della spesa dal vivo). Nelle altre pagine sono link.
+#}
+{% macro trip_nav(trip, active, in_workspace=false, spesa_count=none) %}
+{% set nav_is_owner = trip.owner_id == current_user.id %}
+{% if spesa_count is none %}{% set spesa_count = trip_spesa_count(trip) %}{% endif %}
+{% if not in_workspace %}
+<a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="trip-nav-title">
+  <i data-lucide="plane" class="icon"></i>
+  <strong>{{ trip.destination }}</strong>
+  <span>{{ trip.start_date | data_it }} → {{ trip.end_date | data_it }}</span>
+</a>
+{% endif %}
+<div class="trip-nav" {% if in_workspace %}data-main-tabs data-trip-id="{{ trip.id }}"{% endif %}>
+  <div class="trip-nav-tabs">
+    {% if in_workspace %}
+    <button type="button" class="main-tab {{ 'active' if active == 'valigia' }}" data-main-tab-btn="valigia">
+      <i data-lucide="list-checks" class="icon"></i><span>Lista</span>
+    </button>
+    <button type="button" class="main-tab {{ 'active' if active == 'spesa' }}" data-main-tab-btn="spesa" id="spesa">
+      <i data-lucide="shopping-cart" class="icon"></i><span>Spesa</span>
+      <span class="badge-count" data-main-tab-shopping-badge {% if not spesa_count %}style="display:none;"{% endif %}>{{ spesa_count or '' }}</span>
+    </button>
+    {% else %}
+    <a class="main-tab" href="{{ url_for('trips.workspace', trip_id=trip.id) }}">
+      <i data-lucide="list-checks" class="icon"></i><span>Lista</span>
+    </a>
+    <a class="main-tab" href="{{ url_for('trips.workspace', trip_id=trip.id) }}#spesa">
+      <i data-lucide="shopping-cart" class="icon"></i><span>Spesa</span>
+      {% if spesa_count %}<span class="badge-count">{{ spesa_count }}</span>{% endif %}
+    </a>
+    {% endif %}
+    <a class="main-tab {{ 'active' if active == 'calendario' }}" href="{{ url_for('trips.calendar', trip_id=trip.id) }}">
+      <i data-lucide="calendar-days" class="icon"></i><span>Calendario</span>
+    </a>
+    <a class="main-tab {{ 'active' if active == 'valigie' }}" href="{{ url_for('trips.manage_luggage', trip_id=trip.id) }}">
+      <i data-lucide="briefcase" class="icon"></i><span>Valigie</span>
+    </a>
+  </div>
+
+  <div class="dropdown trip-nav-more" data-dropdown>
+    <button type="button" class="dropdown-toggle trip-nav-more-toggle {{ 'active' if active in ('condividi', 'modifica') }}"
+            data-dropdown-toggle aria-label="Altre azioni del viaggio" title="Altre azioni">
+      <i data-lucide="ellipsis" class="icon"></i>
+    </button>
+    <div class="dropdown-menu" data-dropdown-menu>
+      {% if nav_is_owner %}
+      <a href="{{ url_for('trips.edit', trip_id=trip.id) }}"><i data-lucide="pencil" class="icon"></i> Modifica viaggio</a>
+      <a href="{{ url_for('trips.manage_sharing', trip_id=trip.id) }}"><i data-lucide="users" class="icon"></i> Condividi</a>
+      {% endif %}
+      {% if not trip.is_frozen %}
+      <a href="{{ url_for('catalog.new_item', da_viaggio=trip.id) }}"><i data-lucide="plus" class="icon"></i> Nuovo oggetto nel catalogo</a>
+      <form method="post" action="{{ url_for('trips.recompute', trip_id=trip.id) }}" style="margin:0;"
+            onsubmit="return confirm('Ricalcola le quantità automatiche, aggiunge gli oggetti nuovi del catalogo, rimuove quelli nel frattempo archiviati e riallinea l\'ordine a quello del catalogo. Continuare?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit"><i data-lucide="refresh-cw" class="icon"></i> Ricalcola quantità</button>
+      </form>
+      {% endif %}
+      <a href="{{ url_for('trips.list_trips') }}"><i data-lucide="plane" class="icon"></i> Tutti i viaggi</a>
+    </div>
+  </div>
+</div>
+{% endmacro %}

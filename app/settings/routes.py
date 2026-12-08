@@ -79,6 +79,17 @@ def _gather_resource_stats() -> dict | None:
         return None
 
 
+@settings_bp.route("/")
+@login_required
+def index():
+    """
+    Tutte le impostazioni in una pagina (v3.26.0). Prima erano un
+    sottomenu a comparsa dentro il menu utente — otto voci per un
+    amministratore, scomode da telefono.
+    """
+    return render_template("settings/index.html")
+
+
 @settings_bp.route("/statistiche")
 @login_required
 @admin_required

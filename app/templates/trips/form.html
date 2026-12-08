@@ -1,17 +1,16 @@
 {% extends "base.html" %}
+{% from "trips/_trip_nav.html" import trip_nav with context %}
 {% block title %}{{ 'Modifica viaggio' if trip else 'Nuovo viaggio' }} — {{ app_name }}{% endblock %}
 {% block content %}
+
+{% if trip %}{{ trip_nav(trip, 'modifica') }}{% endif %}
 
 <div class="page-header">
   <div>
     <h1>{{ 'Modifica viaggio' if trip else 'Nuovo viaggio' }}</h1>
     <p>{{ 'Cambiare le date ricalcola automaticamente gli oggetti "per giorno" (es. calzini).' if trip else 'Meta, date e (facoltativo) da quale viaggio copiare le quantità.' }}</p>
   </div>
-  {% if trip %}
-  <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="arrow-left" class="icon"></i> Torna al viaggio
-  </a>
-  {% else %}
+  {% if not trip %}
   <a href="{{ url_for('trips.list_trips') }}" class="btn btn-ghost btn-sm">
     <i data-lucide="plane" class="icon"></i> Tutti i viaggi
   </a>

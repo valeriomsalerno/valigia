@@ -1,15 +1,15 @@
 {% extends "base.html" %}
+{% from "trips/_trip_nav.html" import trip_nav with context %}
 {% block title %}Valigie — {{ trip.destination }} — {{ app_name }}{% endblock %}
 {% block content %}
+
+{{ trip_nav(trip, 'valigie') }}
 
 <div class="page-header">
   <div>
     <h1>Le tue valigie per "{{ trip.destination }}"</h1>
     <p>Scegli quali delle tue valigie porti in questo viaggio. Ogni collaboratore del viaggio gestisce le proprie, indipendentemente dagli altri.</p>
   </div>
-  <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="arrow-left" class="icon"></i> Torna al viaggio
-  </a>
 </div>
 
 {% if frozen %}

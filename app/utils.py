@@ -398,6 +398,68 @@ def accessible_trips_query(user: User):
 
 
 # ---------------------------------------------------------------------------
+# Ricerca rapida (v3.26.0, pagina /cerca)
+# ---------------------------------------------------------------------------
+SEARCH_MAX_PER_SECTION = 30
+
+
+def _fold(text) -> str:
+    """Minuscolo e senza accenti: "caffè" si trova scrivendo "caffe", "Kyōto" scrivendo "kyoto"."""
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def quick_search(user: User, query: str) -> dict:
+    """
+    Cerca insieme viaggi (quelli a cui `user` ha accesso), oggetti del
+    SUO catalogo (anche archiviati, segnalati come tali; anche per nome
+    di un modello) e sue valigie. Ogni parola scritta deve comparire.
+
+    In Python e non in SQL: il LIKE di SQLite ignora maiuscole/minuscole
+    solo per le lettere senza accento, e un catalogo personale sono
+    poche centinaia di righe. Chiavi italiane apposta: un dizionario
+    passato a un template non deve avere chiavi "items"/"keys"/"values".
+    """
+    from sqlalchemy.orm import joinedload, selectinload
+
+    words = [w for w in _fold(query).split() if w]
+    if not words:
+        return {"viaggi": [], "oggetti": [], "valigie": []}
+
+    def matches(*fields) -> bool:
+        haystack = " ".join(_fold(f) for f in fields if f)
+        return all(w in haystack for w in words)
+
+    def rank(name: str):
+        # Prima ciò che INIZIA con quanto scritto, poi il resto, in ordine alfabetico.
+        return (not _fold(name).startswith(words[0]), _fold(name))
+
+    trips = [t for t in accessible_trips_query(user).all() if matches(t.destination)]
+    trips.sort(key=lambda t: t.start_date, reverse=True)
+
+    items = [
+        it for it in Item.query.filter_by(owner_id=user.id)
+        .options(joinedload(Item.category), selectinload(Item.variants)).all()
+        if matches(it.name, *(v.description for v in it.variants))
+    ]
+    items.sort(key=lambda it: (it.archived,) + rank(it.name))
+
+    luggages = [
+        lg for lg in Luggage.query.filter_by(owner_id=user.id, archived=False).all()
+        if matches(lg.name, lg.brand, lg.tipologia_label)
+    ]
+    luggages.sort(key=lambda lg: rank(lg.name))
+
+    return {
+        "viaggi": trips[:SEARCH_MAX_PER_SECTION],
+        "oggetti": items[:SEARCH_MAX_PER_SECTION],
+        "valigie": luggages[:SEARCH_MAX_PER_SECTION],
+    }
+
+
+# ---------------------------------------------------------------------------
 # Statistiche personali per un viaggio (chi guarda vede il PROPRIO stato)
 # ---------------------------------------------------------------------------
 def trip_stats(trip: Trip, user: User) -> dict:

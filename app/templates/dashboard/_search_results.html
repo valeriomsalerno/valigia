@@ -1,0 +1,78 @@
+{% from "_macros.html" import item_icon_or_emoji %}
+{% if results is none %}
+<p class="text-sm text-muted">Scrivi almeno una lettera. Dal computer puoi aprire questa pagina da qualunque punto premendo <kbd>/</kbd>.</p>
+{% elif not (results.viaggi or results.oggetti or results.valigie) %}
+<div class="empty-state">
+  <i data-lucide="search-x" class="icon"></i>
+  <h2>Nessun risultato per "{{ q }}"</h2>
+  <p>Prova con una parola sola, o solo con l'inizio del nome.</p>
+</div>
+{% else %}
+
+{% if results.viaggi %}
+<section class="search-section">
+  <h2>Viaggi ({{ results.viaggi | length }})</h2>
+  <div class="card search-results">
+    {% for t in results.viaggi %}
+    <a class="search-result" href="{{ url_for('trips.workspace', trip_id=t.id) }}">
+      <i data-lucide="{{ 'plane-takeoff' if t.is_upcoming else ('plane' if t.is_ongoing else 'plane-landing') }}" class="icon"></i>
+      <span class="search-result-text">
+        <strong>{{ t.destination }}</strong>
+        <small>{{ t.start_date | data_it }} → {{ t.end_date | data_it }}{% if t.owner_id != current_user.id %} · di {{ t.owner.display_name }}{% endif %}{% if t.is_frozen %} · concluso{% endif %}</small>
+      </span>
+      <i data-lucide="chevron-right" class="icon"></i>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if results.oggetti %}
+<section class="search-section">
+  <h2>Oggetti ({{ results.oggetti | length }})</h2>
+  <div class="card search-results">
+    {% for it in results.oggetti %}
+    <a class="search-result" href="{{ url_for('catalog.item_detail', item_id=it.id) }}">
+      <span class="item-photo-thumb">
+        {% if it.has_photo %}
+        <img src="{{ url_for('catalog.item_photo_file', item_id=it.id, mini=1) }}" alt="" loading="lazy">
+        {% elif it.icon %}
+        {{ item_icon_or_emoji(it.icon) }}
+        {% else %}
+        <i data-lucide="box" class="icon"></i>
+        {% endif %}
+      </span>
+      <span class="search-result-text">
+        <strong>{{ it.name }}</strong>
+        <small>
+          {{ it.category.name }}
+          {% if it.variants %} · {{ it.variants | length }} modell{{ 'o' if it.variants | length == 1 else 'i' }}{% endif %}
+          {% if it.archived %} · archiviato{% endif %}
+        </small>
+      </span>
+      <i data-lucide="chevron-right" class="icon"></i>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% if results.valigie %}
+<section class="search-section">
+  <h2>Valigie ({{ results.valigie | length }})</h2>
+  <div class="card search-results">
+    {% for lg in results.valigie %}
+    <a class="search-result" href="{{ url_for('luggage.edit_luggage', luggage_id=lg.id) }}">
+      <i data-lucide="{{ current_user.luggage_type_icon(lg.tipologia) }}" class="icon"></i>
+      <span class="search-result-text">
+        <strong>{{ lg.display_name }}</strong>
+        <small>{{ lg.tipologia_label }}</small>
+      </span>
+      <i data-lucide="chevron-right" class="icon"></i>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+{% endif %}

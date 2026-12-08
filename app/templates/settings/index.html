@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Impostazioni — {{ app_name }}{% endblock %}
+{% block content %}
+
+{% macro setting(href, icon, title, description, extra='') %}
+<a class="settings-link" href="{{ href }}">
+  <i data-lucide="{{ icon }}" class="icon"></i>
+  <span class="settings-link-text">
+    <strong>{{ title }} {{ extra }}</strong>
+    <small>{{ description }}</small>
+  </span>
+  <i data-lucide="chevron-right" class="icon"></i>
+</a>
+{% endmacro %}
+
+<div class="page-header">
+  <div>
+    <h1><i data-lucide="settings" class="icon" style="vertical-align:-0.1em;"></i> Impostazioni</h1>
+    <p>Account, aspetto dell'app{{ ' e amministrazione' if current_user.is_admin }}.</p>
+  </div>
+</div>
+
+<section class="settings-group">
+  <h2>Il tuo account</h2>
+  <div class="card">
+    {{ setting(url_for('users.edit_user', user_id=current_user.id), 'user-cog', 'Profilo', 'Nome e soprannome con cui ti vedono gli altri.') }}
+    {{ setting(url_for('auth.change_password'), 'key-round', 'Cambia password', 'Almeno ' ~ password_min_length ~ ' caratteri.') }}
+    {% set stato_2fa %}<span class="status-pill status-pill--{{ 'verde' if current_user.totp_enabled else 'grigio' }}" style="margin-left:6px; font-size:11px; padding:2px 8px;">{{ 'attiva' if current_user.totp_enabled else 'non attiva' }}</span>{% endset %}
+    {{ setting(url_for('auth.two_factor'), 'shield-check', 'Verifica in due passaggi', 'Codice dal telefono oltre alla password.', stato_2fa) }}
+  </div>
+</section>
+
+<section class="settings-group">
+  <h2>Aspetto</h2>
+  <div class="card">
+    {{ setting(url_for('settings.catalog_prefs'), 'palette', 'Preferenze catalogo', 'Colonne del catalogo e icone di regole e tipologie di valigia.') }}
+    {{ setting(url_for('settings.nav_order'), 'arrow-up-down', 'Ordine del menu', 'In che ordine compaiono le voci del menu in alto.') }}
+  </div>
+</section>
+
+{% if current_user.is_admin %}
+<section class="settings-group">
+  <h2>Amministrazione</h2>
+  <div class="card">
+    {{ setting(url_for('users.list_users'), 'users', 'Utenti', 'Crea utenti, reimposta password, disattiva la verifica in due passaggi.') }}
+    {{ setting(url_for('backup.index'), 'database-backup', 'Backup', 'Scarica o ripristina una copia completa dei dati.') }}
+    {{ setting(url_for('settings.public_catalog'), 'globe', 'Catalogo pubblico', 'Gli oggetti di partenza per i nuovi utenti.') }}
+    {{ setting(url_for('settings.resources'), 'activity', 'Statistiche', 'Spazio occupato e risorse del server.') }}
+  </div>
+</section>
+{% endif %}
+
+<p class="text-sm text-muted">{{ app_name }} v{{ app_version }}</p>
+
+{% endblock %}

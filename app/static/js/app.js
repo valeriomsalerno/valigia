@@ -357,8 +357,70 @@ function initPhotoZoom() {
   });
 }
 
+/**
+ * Ricerca rapida (v3.26.0, pagina /cerca): i risultati si aggiornano
+ * mentre si scrive, chiedendo al server solo il frammento HTML dei
+ * risultati. Senza JavaScript il modulo funziona lo stesso, inviandolo.
+ * Un contatore scarta le risposte arrivate fuori ordine: chi scrive
+ * veloce non deve veder comparire i risultati di una parola vecchia.
+ */
+function initQuickSearch() {
+  const form = document.querySelector("[data-quick-search]");
+  if (!form) return;
+  const input = form.querySelector("input[name=q]");
+  const results = document.querySelector("[data-quick-search-results]");
+  if (!input || !results) return;
+
+  let timer = null;
+  let sequence = 0;
+  const run = () => {
+    const q = input.value.trim();
+    const mine = ++sequence;
+    const url = new URL(form.action, window.location.origin);
+    if (q) url.searchParams.set("q", q);
+    history.replaceState(null, "", url.pathname + url.search);
+    url.searchParams.set("frammento", "1");
+    fetch(url, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+      .then((res) => (res.ok ? res.text() : Promise.reject()))
+      .then((html) => {
+        if (mine !== sequence) return;
+        results.innerHTML = html;
+        initIcons();
+      })
+      .catch(() => {});
+  };
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(run, 180);
+  });
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    clearTimeout(timer);
+    run();
+  });
+  // In fondo al testo già scritto (tornando indietro dalla pagina di un risultato).
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
+
+/** Sul computer, "/" apre la ricerca da qualunque pagina (se non si sta già scrivendo in un campo). */
+function initSearchShortcut() {
+  const link = document.querySelector("[data-topbar-search]");
+  if (!link) return;
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+    const el = document.activeElement;
+    if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+    if (document.querySelector("[data-quick-search]")) return;
+    e.preventDefault();
+    window.location.href = link.href;
+  });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initIcons();
+  initQuickSearch();
+  initSearchShortcut();
   initLogout();
   initDropdowns();
   initDropdownSubmenus();

@@ -99,6 +99,12 @@
 
       </nav>
 
+      {# Ricerca rapida (v3.26.0): viaggi, oggetti e valigie da qualunque pagina. #}
+      <a href="{{ url_for('dashboard.search') }}" class="topbar-search {{ 'active' if request.endpoint == 'dashboard.search' }}"
+         data-topbar-search aria-label="Cerca" title="Cerca (/)">
+        <i data-lucide="search" class="icon"></i>
+      </a>
+
       <div class="dropdown user-menu" data-dropdown>
         <button type="button" class="dropdown-toggle" data-dropdown-toggle>
           <i data-lucide="user-round" class="icon"></i> <span class="user-name-label">{{ current_user.display_name }}</span>
@@ -106,21 +112,7 @@
         <div class="dropdown-menu" data-dropdown-menu>
           <a href="{{ url_for('users.edit_user', user_id=current_user.id) }}"><i data-lucide="user-cog" class="icon"></i> Profilo</a>
 
-          <button type="button" class="dropdown-submenu-toggle" data-submenu-toggle>
-            <i data-lucide="settings" class="icon"></i> Impostazioni <i data-lucide="chevron-right" class="icon submenu-chevron" style="width:13px;height:13px;"></i>
-          </button>
-          <div class="dropdown-submenu" data-submenu>
-            <a href="{{ url_for('auth.change_password') }}"><i data-lucide="key-round" class="icon"></i> Cambia password</a>
-            <a href="{{ url_for('auth.two_factor') }}"><i data-lucide="shield-check" class="icon"></i> Verifica in due passaggi</a>
-            <a href="{{ url_for('settings.catalog_prefs') }}"><i data-lucide="palette" class="icon"></i> Preferenze catalogo</a>
-            <a href="{{ url_for('settings.nav_order') }}"><i data-lucide="arrow-up-down" class="icon"></i> Ordine del menu</a>
-            {% if current_user.is_admin %}
-            <a href="{{ url_for('users.list_users') }}"><i data-lucide="users" class="icon"></i> Utenti</a>
-            <a href="{{ url_for('backup.index') }}"><i data-lucide="database-backup" class="icon"></i> Backup</a>
-            <a href="{{ url_for('settings.public_catalog') }}"><i data-lucide="globe" class="icon"></i> Configura catalogo pubblico</a>
-            <a href="{{ url_for('settings.resources') }}"><i data-lucide="activity" class="icon"></i> Statistiche</a>
-            {% endif %}
-          </div>
+          <a href="{{ url_for('settings.index') }}"><i data-lucide="settings" class="icon"></i> Impostazioni</a>
 
           {# Un form (POST + token CSRF), non un link: vedi auth/routes.py::logout
              e static/js/app.js::initLogout, che prima dell'invio svuota le

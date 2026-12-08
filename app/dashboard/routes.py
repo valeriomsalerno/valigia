@@ -17,11 +17,11 @@ Ogni viaggio ha ora un proprio URL permanente (`/viaggi/<id>`), quindi
 qui non serve più tenere in sessione un "viaggio corrente".
 """
 
-from flask import Blueprint, render_template
+from flask import Blueprint, render_template, request
 from flask_login import login_required, current_user
 
 from app.models import Trip, Category, Item, Luggage
-from app.utils import accessible_trips_query, trip_stats, trip_shopping_summary
+from app.utils import accessible_trips_query, trip_stats, trip_shopping_summary, quick_search
 
 dashboard_bp = Blueprint("dashboard", __name__, template_folder="../templates/dashboard")
 
@@ -90,3 +90,18 @@ def shopping_index():
         rows.append({"trip": trip, "summary": summary, "total_missing": total_missing})
 
     return render_template("dashboard/shopping_index.html", rows=rows)
+
+
+@dashboard_bp.route("/cerca")
+@login_required
+def search():
+    """
+    Ricerca rapida (v3.26.0): viaggi, oggetti del catalogo e valigie da
+    un unico campo, raggiungibile dalla lente in alto in ogni pagina. Con
+    `frammento=1` restituisce solo i risultati, che initQuickSearch
+    (app.js) inserisce nella pagina mentre si scrive.
+    """
+    q = request.args.get("q", "").strip()[:100]
+    results = quick_search(current_user, q) if q else None
+    template = "dashboard/_search_results.html" if request.args.get("frammento") else "dashboard/search.html"
+    return render_template(template, q=q, results=results)
