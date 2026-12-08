@@ -28,8 +28,8 @@
       </div>
       <div class="form-row">
         {{ form.password.label }}
-        {{ form.password() }}
-        <p class="hint">L'utente dovrà cambiarla al primo accesso.</p>
+        {{ form.password(minlength=password_min_length) }}
+        <p class="hint">Almeno {{ password_min_length }} caratteri. L'utente dovrà cambiarla al primo accesso.</p>
         {% for e in form.password.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
       </div>
       <div class="form-row">

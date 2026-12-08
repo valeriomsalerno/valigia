@@ -47,30 +47,27 @@ function updateHeaderStats(stats) {
       .forEach((el) => (el.textContent = (lug.total_weight_grams / 1000).toFixed(2).replace(".", ",") + " kg"));
   });
 
-  const navBadge = document.querySelector("[data-nav-shopping-badge]");
-  if (navBadge) {
-    if (stats.da_comprare > 0) {
-      navBadge.textContent = stats.da_comprare;
-      navBadge.style.display = "inline-flex";
+  // I due pallini rossi "da comprare". I numeri arrivano GIÀ contati dal
+  // server con la stessa regola usata al caricamento della pagina (vedi
+  // utils.py::shopping_badge_counts):
+  //   spesa_totale  -> menu in alto: tutti i viaggi, tutti i collaboratori
+  //   spesa_viaggio -> scheda "Lista della spesa" di QUESTO viaggio
+  // Bug reale corretto: entrambi venivano sovrascritti con
+  // stats.da_comprare ("i MIEI oggetti da comprare in questo viaggio"),
+  // quindi dopo pochi secondi mostravano un numero diverso da quello
+  // con cui la pagina si era caricata.
+  const setBadge = (selector, value) => {
+    const badge = document.querySelector(selector);
+    if (!badge || value === undefined || value === null) return;
+    if (value > 0) {
+      badge.textContent = value;
+      badge.style.display = "inline-flex";
     } else {
-      navBadge.style.display = "none";
+      badge.style.display = "none";
     }
-  }
-
-  // Stesso pallino, ma sulla scheda "Lista della spesa" DENTRO il
-  // viaggio (bug reale corretto: prima non esisteva nemmeno nel DOM se
-  // il conteggio era 0 al caricamento, quindi non si aggiornava mai
-  // senza ricaricare la pagina a mano — stesso identico problema già
-  // risolto per il pallino nel menu in alto, ma non applicato qui).
-  const tabBadge = document.querySelector("[data-main-tab-shopping-badge]");
-  if (tabBadge) {
-    if (stats.da_comprare > 0) {
-      tabBadge.textContent = stats.da_comprare;
-      tabBadge.style.display = "inline-flex";
-    } else {
-      tabBadge.style.display = "none";
-    }
-  }
+  };
+  setBadge("[data-nav-shopping-badge]", stats.spesa_totale);
+  setBadge("[data-main-tab-shopping-badge]", stats.spesa_viaggio);
 }
 
 /** Applica alla riga lo stato/etichetta/avviso restituiti dal server dopo un salvataggio. */
@@ -104,9 +101,13 @@ function applyRowUpdate(row, payload) {
 
 /**
  * Inizializza un gruppo di stepper (+/- e campo numerico) protetto da:
- *  - "sequence guard": se, per via della rete, una risposta più vecchia
- *    arriva dopo una più recente, viene IGNORATA — non sovrascrive mai
- *    un valore più aggiornato;
+ *  - UNA richiesta alla volta per stepper, sempre con l'ULTIMO valore:
+ *    tocchi rapidi su +/- vengono raggruppati (si aspetta un attimo che
+ *    l'utente finisca) e, se una richiesta è ancora in viaggio, la
+ *    successiva parte solo quando quella è tornata. Così il server non
+ *    può mai ricevere "7" prima di "6" e salvare il numero sbagliato, e
+ *    dieci tocchi non diventano dieci salvataggi (ognuno dei quali
+ *    ricalcola tutte le statistiche del viaggio);
  *  - ripristino automatico dell'ultimo valore CONFERMATO dal server in
  *    caso di errore, così un salvataggio fallito non lascia mai un
  *    numero sullo schermo che in realtà non è stato salvato;
@@ -116,52 +117,86 @@ function initRobustStepper(container, { url, buildBody, onSuccess, min = 0, max 
   const input = container.querySelector("input");
   if (!input) return;
 
+  const TAP_PAUSE_MS = 250;
   let confirmedValue = input.value;
-  let seq = 0;
+  let inFlight = false;
+  let queuedValue; // undefined = niente in attesa
+  let tapTimer = null;
 
   const send = (value) => {
-    const mySeq = ++seq;
+    if (inFlight) {
+      queuedValue = value; // sostituisce un eventuale valore più vecchio ancora in attesa
+      return;
+    }
+    inFlight = true;
     apiFetch(url, {
       method: "POST",
       body: JSON.stringify(buildBody(value)),
     }).then((payload) => {
-      if (mySeq !== seq) return; // superata da una richiesta più recente
+      inFlight = false;
+      const hasNewer = queuedValue !== undefined;
+
       if (!payload.ok) {
-        input.value = confirmedValue;
-        showToast(payload.error || "Salvataggio non riuscito: riprova.");
-        return;
-      }
-      if (payload.queued) {
+        if (!hasNewer) {
+          input.value = confirmedValue;
+          showToast(payload.error || "Salvataggio non riuscito: riprova.");
+        }
+      } else if (payload.queued) {
         // Offline: il valore scritto resta (non si annulla), ma non
         // conosciamo ancora il vero stato calcolato dal server (colore,
         // statistiche, avvisi) — resta "in sospeso" finché non
-        // sincronizza (vedi offline.js). Non tocchiamo confirmedValue a
-        // "value" per sicurezza: se la sincronizzazione dovesse fallire
-        // per un motivo non di rete, un nuovo tentativo manuale userà
-        // comunque questo valore come base corretta.
+        // sincronizza (vedi offline.js).
         confirmedValue = value;
         container.classList.add("is-pending-sync");
-        return;
+      } else {
+        container.classList.remove("is-pending-sync");
+        if (hasNewer) {
+          // L'utente ha già scritto un valore più recente: si prende
+          // nota di cosa il server ha salvato, senza riscrivere il campo.
+          confirmedValue = value;
+        } else {
+          const result = onSuccess(payload, value);
+          confirmedValue = result === undefined ? value : result;
+        }
       }
-      container.classList.remove("is-pending-sync");
-      const result = onSuccess(payload, value);
-      confirmedValue = result === undefined ? value : result;
+
+      if (hasNewer) {
+        const next = queuedValue;
+        queuedValue = undefined;
+        send(next);
+      }
     });
   };
 
+  const clamp = (raw) => Math.max(min, Math.min(max, Number(raw || 0)));
+
   container.querySelectorAll("button[data-step]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const delta = Number(btn.dataset.step);
-      const next = Math.max(min, Math.min(max, Number(input.value || 0) + delta));
+      const next = clamp(Number(input.value || 0) + Number(btn.dataset.step));
       input.value = next;
-      send(next);
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => {
+        tapTimer = null;
+        send(next);
+      }, TAP_PAUSE_MS);
     });
   });
 
   input.addEventListener("change", () => {
-    const next = Math.max(min, Math.min(max, Number(input.value || 0)));
+    const next = clamp(input.value);
     input.value = next;
+    clearTimeout(tapTimer);
+    tapTimer = null;
     send(next);
+  });
+
+  // Se si lascia la pagina nel mezzo della breve attesa dopo un tocco,
+  // il valore parte subito invece di andare perso.
+  window.addEventListener("pagehide", () => {
+    if (tapTimer === null) return;
+    clearTimeout(tapTimer);
+    tapTimer = null;
+    send(clamp(input.value));
   });
 }
 
@@ -589,18 +624,29 @@ function initShoppingPanelActions() {
     const tripItemId = Number(btn.dataset.markPurchased);
     btn.disabled = true;
 
-    apiFetch("/api/mancante", {
+    // /api/acquistato (non /api/mancante): "Acquistato" vale anche per le
+    // voci degli ALTRI collaboratori del viaggio — chi compra una cosa
+    // per un'altra persona deve poterla spuntare.
+    apiFetch("/api/acquistato", {
       method: "POST",
-      body: JSON.stringify({ trip_item_id: tripItemId, missing_qty: 0 }),
+      body: JSON.stringify({ trip_item_id: tripItemId }),
     }).then((payload) => {
       btn.disabled = false;
       if (!payload.ok) {
         showToast(payload.error || "Operazione non riuscita: riprova.");
         return;
       }
+      if (payload.queued) {
+        // Offline: verrà inviato al ritorno della connessione (vedi offline.js).
+        const shoppingRow = btn.closest(".shopping-row");
+        if (shoppingRow) shoppingRow.classList.add("is-pending-sync");
+        btn.disabled = true;
+        return;
+      }
       updateHeaderStats(payload.stats);
+      // La riga nel pannello Valigia esiste solo se la voce è MIA.
       const row = document.querySelector(`.item-row[data-trip-item-id="${tripItemId}"]`);
-      if (row) applyRowUpdate(row, payload);
+      if (row && payload.is_mine) applyRowUpdate(row, payload);
       refreshShoppingPanel();
     });
   });
@@ -1240,7 +1286,7 @@ function initLiveStatsPolling() {
 
   const poll = () => {
     if (document.visibilityState !== "visible") return;
-    fetch(`/viaggi/${tripId}/stats-live`)
+    fetch(`/viaggi/${tripId}/stats-live`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : Promise.reject()))
       .then((payload) => {
         if (payload.ok) updateHeaderStats(payload.stats);

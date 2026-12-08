@@ -25,30 +25,68 @@ window.CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content |
  * richiesta era in realtà fallita in silenzio — vedi CHANGELOG).
  */
 window.apiFetch = function apiFetch(url, options = {}) {
-  const opts = Object.assign({}, options);
-  opts.headers = Object.assign(
-    {
-      "Content-Type": "application/json",
-      "X-CSRFToken": window.CSRF_TOKEN,
-    },
-    options.headers || {}
-  );
-  return fetch(url, opts)
-    .then((res) =>
-      res.json().catch(() => ({ ok: false, error: "Risposta del server non valida." }))
-    )
-    .catch(() => {
-      // A differenza di una risposta del server che rifiuta l'azione
-      // (dati non validi, permessi, ecc. — arriva comunque come JSON,
-      // gestita sopra), qui `fetch` stesso non è nemmeno arrivato a
-      // destinazione: quasi sempre significa "sei offline". Per le
-      // azioni che lo supportano (vedi offline.js), la mettiamo in coda
-      // invece di segnalare subito un fallimento.
-      if (window.offlineQueue && window.offlineQueue.isEligible(url)) {
-        return window.offlineQueue.enqueue(url, opts);
-      }
-      return { ok: false, error: "Errore di rete: controlla la connessione e riprova." };
-    });
+  const send = (isRetry) => {
+    const opts = Object.assign({}, options);
+    opts.headers = Object.assign(
+      {
+        "Content-Type": "application/json",
+        "X-CSRFToken": window.CSRF_TOKEN,
+      },
+      options.headers || {}
+    );
+    return fetch(url, opts)
+      .then((res) =>
+        res.json().catch(() => ({ ok: false, error: "Risposta del server non valida." }))
+      )
+      .then((payload) => {
+        // Il server ha rifiutato il token CSRF scritto in questa pagina
+        // (pagina aperta da prima di un nuovo accesso, o servita dalla
+        // copia offline): se ne chiede uno nuovo e si riprova UNA volta,
+        // senza disturbare l'utente. Vedi __init__.py::
+        // _register_api_friendly_auth_errors e /api/csrf-token.
+        if (payload && payload.csrf && !isRetry) {
+          return window.refreshCsrfToken().then((ok) => (ok ? send(true) : payload));
+        }
+        return payload;
+      });
+  };
+
+  return send(false).catch(() => {
+    // A differenza di una risposta del server che rifiuta l'azione
+    // (dati non validi, permessi, ecc. — arriva comunque come JSON,
+    // gestita sopra), qui `fetch` stesso non è nemmeno arrivato a
+    // destinazione: quasi sempre significa "sei offline". Per le
+    // azioni che lo supportano (vedi offline.js), la mettiamo in coda
+    // invece di segnalare subito un fallimento.
+    if (window.offlineQueue && window.offlineQueue.isEligible(url)) {
+      return window.offlineQueue.enqueue(url, { method: options.method, body: options.body });
+    }
+    return { ok: false, error: "Errore di rete: controlla la connessione e riprova." };
+  });
+};
+
+/**
+ * Chiede al server un token CSRF valido per la sessione di ADESSO e lo
+ * mette ovunque serva in pagina (variabile globale, <meta>, campi
+ * nascosti dei form). Restituisce una Promise che vale:
+ *   true    -> token aggiornato
+ *   "auth"  -> non sei (più) autenticato: serve rifare l'accesso
+ *   false   -> non è stato possibile (rete assente o risposta inattesa)
+ * Non viene mai rifiutata.
+ */
+window.refreshCsrfToken = function refreshCsrfToken() {
+  return fetch("/api/csrf-token", { headers: { Accept: "application/json" }, cache: "no-store" })
+    .then((res) => res.json().then((data) => ({ status: res.status, data })))
+    .then(({ status, data }) => {
+      if (status === 401 || (data && data.auth)) return "auth";
+      if (!data || !data.csrf_token) return false;
+      window.CSRF_TOKEN = data.csrf_token;
+      const meta = document.querySelector('meta[name="csrf-token"]');
+      if (meta) meta.setAttribute("content", data.csrf_token);
+      document.querySelectorAll('input[name="csrf_token"]').forEach((el) => (el.value = data.csrf_token));
+      return true;
+    })
+    .catch(() => false);
 };
 
 /**
@@ -73,6 +111,46 @@ window.showToast = function showToast(message, kind = "error") {
     setTimeout(() => toast.remove(), 300);
   }, 3500);
 };
+
+/**
+ * "Esci": prima di inviare il form (POST, vedi auth/routes.py::logout)
+ * si svuotano le pagine salvate dal service worker per l'uso offline.
+ * Senza questo, su un dispositivo condiviso chi apre l'app DOPO il
+ * logout poteva ancora sfogliare — a rete staccata — le pagine salvate
+ * dall'utente precedente. Se ci sono modifiche fatte offline non ancora
+ * sincronizzate lo si dice, perché uscendo non potrebbero più arrivare
+ * al server a nome di chi le ha fatte.
+ */
+function initLogout() {
+  document.querySelectorAll("form[data-logout-form]").forEach((form) => {
+    let cleaned = false;
+    form.addEventListener("submit", (e) => {
+      if (cleaned) return;
+      e.preventDefault();
+
+      const clearCaches = () =>
+        window.caches
+          ? caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {})
+          : Promise.resolve();
+      const timeout = new Promise((resolve) => setTimeout(resolve, 1500));
+      const pending = window.offlineQueue ? window.offlineQueue.count() : Promise.resolve(0);
+
+      pending.then((n) => {
+        if (n > 0) {
+          const msg =
+            `Modifiche fatte offline non ancora sincronizzate: ${n}. ` +
+            "Uscendo adesso andranno perse. Uscire comunque?";
+          if (!window.confirm(msg)) return;
+        }
+        const clearQueue = n > 0 && window.offlineQueue.clear ? window.offlineQueue.clear() : Promise.resolve();
+        Promise.race([Promise.all([clearCaches(), clearQueue]), timeout]).then(() => {
+          cleaned = true;
+          form.submit();
+        });
+      });
+    });
+  });
+}
 
 function initIcons() {
   if (window.lucide) {
@@ -279,6 +357,7 @@ function initPhotoZoom() {
 
 document.addEventListener("DOMContentLoaded", () => {
   initIcons();
+  initLogout();
   initDropdowns();
   initDropdownSubmenus();
   initTripSwitcher();

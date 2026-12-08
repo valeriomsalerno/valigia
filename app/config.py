@@ -24,11 +24,63 @@ DATA_DIR = Path(os.environ.get("VALIGIA_DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
+# Valori di SECRET_KEY che NON sono segreti: il ripiego storico scritto
+# in questo file e il segnaposto di .env.example sono entrambi pubblici
+# su GitHub. Chi li conosce può firmarsi da solo un cookie di sessione
+# valido per qualunque utente. Vedi resolve_secret_key() qui sotto.
+INSECURE_SECRET_KEYS = {
+    "",
+    "dev-chiave-non-sicura-cambiami",
+    "cambia-questa-chiave-con-una-stringa-lunga-e-casuale",
+}
+
+
+def resolve_secret_key(configured: str | None) -> str:
+    """
+    Restituisce la chiave da usare davvero. Se quella configurata è
+    assente o è uno dei valori pubblici qui sopra, ne genera una casuale
+    e la conserva in DATA_DIR/.secret_key (cartella dati persistente:
+    sopravvive ai riavvii e agli aggiornamenti dell'immagine, quindi le
+    sessioni non si azzerano ad ogni avvio). Scelta al posto di un
+    errore all'avvio: un'installazione già in uso col segnaposto diventa
+    sicura da sola al primo aggiornamento, senza restare spenta — l'unico
+    effetto visibile è che tutti devono rifare l'accesso una volta.
+    """
+    import secrets
+
+    if configured and configured not in INSECURE_SECRET_KEYS:
+        return configured
+
+    key_file = DATA_DIR / ".secret_key"
+    try:
+        saved = key_file.read_text(encoding="utf-8").strip()
+        if saved:
+            return saved
+    except OSError:
+        pass
+
+    generated = secrets.token_hex(32)
+    try:
+        # "x": fallisce se nel frattempo un altro worker l'ha già creato
+        # (gunicorn ne avvia più d'uno): in quel caso si rilegge il suo,
+        # così tutti i processi firmano con la STESSA chiave.
+        with open(key_file, "x", encoding="utf-8") as f:
+            f.write(generated)
+        os.chmod(key_file, 0o600)
+        return generated
+    except FileExistsError:
+        return key_file.read_text(encoding="utf-8").strip() or generated
+    except OSError:
+        return generated  # cartella dati non scrivibile: chiave valida solo per questo processo
+
+
 class Config:
     """Configurazione base, condivisa da tutti gli ambienti."""
 
     # Chiave usata da Flask per firmare i cookie di sessione e i token CSRF.
-    # In produzione DEVE essere impostata tramite variabile d'ambiente.
+    # Impostala nel file .env; se manca (o è rimasto il segnaposto di
+    # esempio) create_app() ne usa una generata e salvata nella cartella
+    # dati — vedi resolve_secret_key() qui sopra.
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-chiave-non-sicura-cambiami")
 
     # Percorso del database SQLite (di default dentro la cartella data/).
@@ -56,6 +108,31 @@ class Config:
     REMEMBER_COOKIE_DURATION = timedelta(days=180)
     PERMANENT_SESSION_LIFETIME = timedelta(days=180)
 
+    # Il token CSRF vale quanto la sessione, non un'ora (il default di
+    # Flask-WTF). Con il default, una pagina rimasta aperta più di un'ora
+    # — caso normale per l'app installata sul telefono, e CERTO per le
+    # pagine consultate offline in volo — rifiutava ogni salvataggio, e
+    # le modifiche fatte offline andavano perse alla sincronizzazione
+    # (bug reale). Il token resta comunque legato alla sessione
+    # dell'utente: non è meno sicuro, è solo senza scadenza propria.
+    WTF_CSRF_TIME_LIMIT = None
+
+    # I cookie non partono con richieste generate da altri siti (difesa
+    # in più oltre al token CSRF). "Lax" lascia funzionare i normali link
+    # verso l'app (es. aprirla da un segnalibro o da un messaggio).
+    SESSION_COOKIE_SAMESITE = "Lax"
+    REMEMBER_COOKIE_SAMESITE = "Lax"
+    REMEMBER_COOKIE_HTTPONLY = True
+
+    # Tetto alla dimensione di QUALUNQUE richiesta (foto, copertine,
+    # ripristino di un backup): oltre, Flask risponde 413 senza nemmeno
+    # leggerla. I limiti più stretti per singola foto restano nelle route.
+    MAX_CONTENT_LENGTH = 512 * 1024 * 1024
+
+    # Lunghezza minima di una password NUOVA (creazione utente, cambio,
+    # reimpostazione). Le password già esistenti continuano a funzionare.
+    PASSWORD_MIN_LENGTH = 8
+
     # Nome del cookie di sessione (personalizzato per evitare conflitti se
     # sulla stessa macchina girano altre app Flask dietro Cloudflare Tunnel)
     SESSION_COOKIE_NAME = "valigia_session"
@@ -68,7 +145,7 @@ class Config:
     # container in esecuzione è stato davvero aggiornato all'ultima build
     # (senza dover controllare log o entrare in SSH). Va aggiornata ad
     # ogni release insieme a CHANGELOG.md — vedi CONTEXT.md, sezione 9.
-    APP_VERSION = "3.18.0"
+    APP_VERSION = "3.19.0"
 
 
 class DevelopmentConfig(Config):
@@ -82,6 +159,7 @@ class ProductionConfig(Config):
     # "Secure" disattivabili tramite variabile d'ambiente, dato che il
     # tunnel Cloudflare termina normalmente il TLS lui stesso.
     SESSION_COOKIE_SECURE = os.environ.get("SESSION_COOKIE_SECURE", "false").lower() == "true"
+    REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
 
 
 class TestingConfig(Config):

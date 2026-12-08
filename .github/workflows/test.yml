@@ -1,0 +1,44 @@
+# =============================================================================
+# Test automatici — eseguiti da GitHub ad ogni push e ad ogni pull request.
+#
+# Sono gli stessi comandi da lanciare a mano prima di una nuova versione
+# (vedi CONTEXT.md, sezione 9): qui servono da rete di sicurezza, perché
+# un errore venga segnalato anche se ci si dimentica di lanciarli.
+# =============================================================================
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Suite pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          # La stessa versione dell'immagine Docker (vedi Dockerfile).
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: pytest -q
+        env:
+          VALIGIA_ENV: testing
+
+  javascript:
+    name: Stepper, token CSRF e coda offline (jsdom)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # jsdom e fake-indexeddb servono solo a questa verifica: si installano
+      # in una cartella a parte, non diventano dipendenze dell'app.
+      - run: mkdir "$RUNNER_TEMP/jsenv" && cd "$RUNNER_TEMP/jsenv" && npm init -y >/dev/null && npm install --silent jsdom fake-indexeddb
+      - run: NODE_PATH="$RUNNER_TEMP/jsenv/node_modules" node tests/manual_js_checks/verify_stepper_and_offline_queue.js

@@ -6,12 +6,14 @@
 
 {% macro option_thumb(o) %}
 <div class="item-photo-thumb">
-  {% if o.variant and o.variant.has_photo %}
-  <img src="{{ url_for('catalog.variant_photo_file', item_id=o.trip_item.item.id, variant_id=o.variant.id) }}" alt="Foto di {{ o.variant.description }}" data-photo-zoom-trigger>
-  {% elif o.trip_item.item.has_photo %}
-  <img src="{{ url_for('catalog.item_photo_file', item_id=o.trip_item.item.id) }}" alt="Foto di {{ o.trip_item.item.name }}" data-photo-zoom-trigger>
-  {% elif o.trip_item.item.icon %}
-  {{ item_icon_or_emoji(o.trip_item.item.icon) }}
+  {# o.trip_item.item può mancare (viaggio concluso, oggetto poi eliminato
+     dal catalogo): in quel caso resta l'icona salvata nell'istantanea. #}
+  {% if o.variant and o.trip_item.item and o.variant.has_photo %}
+  <img src="{{ url_for('catalog.variant_photo_file', item_id=o.trip_item.item.id, variant_id=o.variant.id) }}" alt="Foto di {{ o.variant.description }}" loading="lazy" data-photo-zoom-trigger>
+  {% elif o.trip_item.item and o.trip_item.item.has_photo %}
+  <img src="{{ url_for('catalog.item_photo_file', item_id=o.trip_item.item.id) }}" alt="Foto di {{ o.trip_item.display_name }}" loading="lazy" data-photo-zoom-trigger>
+  {% elif o.trip_item.display_icon %}
+  {{ item_icon_or_emoji(o.trip_item.display_icon) }}
   {% else %}
   <i data-lucide="shirt" class="icon"></i>
   {% endif %}
@@ -41,6 +43,14 @@
 </div>
 {% endif %}
 
+{% if frozen %}
+<div class="flash flash-info" style="margin-bottom:16px;">
+  <i data-lucide="snowflake" class="icon"></i>
+  <span><strong>Viaggio concluso:</strong> il calendario mostra cosa avevi assegnato a ciascun giorno e non si può più modificare.
+    Per farlo, <a href="{{ url_for('trips.edit', trip_id=trip.id) }}">sposta la data di ritorno</a> a oggi o più avanti.</span>
+</div>
+{% endif %}
+
 <div class="calendar-days stack-lg">
   {% for d in days %}
   <div class="card">
@@ -57,6 +67,7 @@
           {{ option_thumb(o) }}
           <span>{{ o.label }}</span>
         </div>
+        {% if not frozen %}
         <form method="post" action="{{ url_for('trips.calendar_unassign', trip_id=trip.id) }}" data-calendar-ajax-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="trip_item_id" value="{{ o.trip_item.id }}">
@@ -66,6 +77,7 @@
             <i data-lucide="x" class="icon"></i>
           </button>
         </form>
+        {% endif %}
       </div>
       {% endfor %}
     </div>

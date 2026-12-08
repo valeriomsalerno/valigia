@@ -671,6 +671,155 @@ def _migrate_to_v25(conn) -> None:
         conn.execute(text("UPDATE trip_day_locations SET sort_order = id"))
 
 
+def _column_is_not_null(conn, table: str, column: str) -> bool:
+    rows = conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+    return any(r[1] == column and bool(r[3]) for r in rows)
+
+
+def _rebuild_table(conn, table: str, create_sql: str, columns: dict[str, str | None]) -> None:
+    """
+    Ricostruisce `table` con uno schema nuovo (l'unico modo, in SQLite,
+    per togliere un NOT NULL o un vincolo). `columns` elenca le colonne
+    della tabella nuova, ciascuna col valore di ripiego da usare se nel
+    vecchio dato è NULL (None = nessun ripiego, si copia com'è). Una
+    colonna che nella tabella vecchia non esiste affatto viene lasciata
+    al DEFAULT di quella nuova.
+
+    Le colonne della tabella vecchia che NON compaiono in `columns`
+    (residui di versioni passate, non più usati dal codice) vengono
+    comunque riportate nella nuova con i loro dati: una ricostruzione
+    non deve mai essere il momento in cui un dato sparisce in silenzio.
+    """
+    old_name = f"{table}_old_rebuild"
+    conn.execute(text(f"DROP TABLE IF EXISTS {old_name}"))
+    conn.execute(text(f"ALTER TABLE {table} RENAME TO {old_name}"))
+    conn.execute(text(create_sql))
+
+    old_columns = conn.execute(text(f"PRAGMA table_info({old_name})")).fetchall()
+    existing = {r[1] for r in old_columns}
+    targets, sources = [], []
+    for name, fallback in columns.items():
+        if name not in existing:
+            continue
+        targets.append(name)
+        sources.append(name if fallback is None else f"COALESCE({name}, {fallback})")
+
+    for row in old_columns:
+        name, declared_type = row[1], row[2] or ""
+        if name in columns:
+            continue
+        conn.execute(text(f'ALTER TABLE {table} ADD COLUMN "{name}" {declared_type}'))
+        targets.append(f'"{name}"')
+        sources.append(f'"{name}"')
+
+    conn.execute(text(
+        f"INSERT INTO {table} ({', '.join(targets)}) SELECT {', '.join(sources)} FROM {old_name}"
+    ))
+    conn.execute(text(f"DROP TABLE {old_name}"))
+
+
+def _migrate_to_v26(conn) -> None:
+    """
+    Colonne nuove della v3.19.0, tutte semplici aggiunte:
+      - trips.frozen_at: quando un viaggio concluso è stato "congelato"
+        (vedi models.py::Trip.frozen_at);
+      - luggage.archived: valigia eliminata dall'utente ma conservata
+        perché compare nello storico di un viaggio concluso;
+      - users.failed_login_count / last_failed_login_at: blocco
+        temporaneo dopo troppi tentativi di accesso falliti;
+      - le colonne "istantanea" (snap_*) di trip_items,
+        trip_item_variant_qty e trip_item_day_assignments (Calendario).
+    """
+    _add_column(conn, "trips", "frozen_at", "DATETIME")
+    _add_column(conn, "luggage", "archived", "BOOLEAN NOT NULL DEFAULT 0")
+    _add_column(conn, "users", "failed_login_count", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "users", "last_failed_login_at", "DATETIME")
+
+    _add_column(conn, "trip_items", "snap_name", "VARCHAR(150)")
+    _add_column(conn, "trip_items", "snap_category_name", "VARCHAR(120)")
+    _add_column(conn, "trip_items", "snap_category_color", "VARCHAR(7)")
+    _add_column(conn, "trip_items", "snap_category_icon", "VARCHAR(40)")
+    _add_column(conn, "trip_items", "snap_category_sort", "INTEGER")
+    _add_column(conn, "trip_items", "snap_weight_grams", "FLOAT")
+    _add_column(conn, "trip_items", "snap_icon", "VARCHAR(40)")
+
+    _add_column(conn, "trip_item_variant_qty", "snap_description", "VARCHAR(200)")
+    _add_column(conn, "trip_item_variant_qty", "snap_weight_grams", "FLOAT")
+
+    # Calendario: l'etichetta di allora di ogni assegnazione a un giorno.
+    if _table_exists(conn, "trip_item_day_assignments"):
+        _add_column(conn, "trip_item_day_assignments", "snap_label", "VARCHAR(360)")
+
+
+def _migrate_to_v27(conn) -> None:
+    """
+    Rende facoltativi trip_items.item_id e
+    trip_item_variant_qty.item_variant_id: in un viaggio CONCLUSO la
+    riga deve poter sopravvivere all'eliminazione del proprio oggetto (o
+    modello) dal catalogo, conservando l'istantanea. SQLite non permette
+    di togliere un NOT NULL con ALTER TABLE: le due tabelle vengono
+    ricostruite, copiando tutti i dati. Nessuna riga viene scartata.
+
+    Idempotente: su un database creato già con lo schema nuovo (dove le
+    colonne nascono facoltative) non fa nulla.
+    """
+    if _table_exists(conn, "trip_items") and _column_is_not_null(conn, "trip_items", "item_id"):
+        _rebuild_table(
+            conn, "trip_items",
+            "CREATE TABLE trip_items ("
+            "id INTEGER PRIMARY KEY, "
+            "trip_id INTEGER NOT NULL, "
+            "item_id INTEGER, "
+            "user_id INTEGER, "
+            "snap_name VARCHAR(150), "
+            "snap_category_name VARCHAR(120), "
+            "snap_category_color VARCHAR(7), "
+            "snap_category_icon VARCHAR(40), "
+            "snap_category_sort INTEGER, "
+            "snap_weight_grams FLOAT, "
+            "snap_icon VARCHAR(40), "
+            "conservato BOOLEAN NOT NULL DEFAULT 0, "
+            "sort_order INTEGER NOT NULL DEFAULT 0, "
+            "indossato_qty INTEGER NOT NULL DEFAULT 0, "
+            "missing_qty INTEGER NOT NULL DEFAULT 0, "
+            "assigned_buyer_id INTEGER, "
+            "target_qty INTEGER, "
+            "note TEXT NOT NULL DEFAULT '', "
+            "updated_at DATETIME, "
+            "CONSTRAINT uq_trip_item UNIQUE (trip_id, item_id)"
+            ")",
+            {
+                "id": None, "trip_id": None, "item_id": None, "user_id": None,
+                "snap_name": None, "snap_category_name": None, "snap_category_color": None,
+                "snap_category_icon": None, "snap_category_sort": None,
+                "snap_weight_grams": None, "snap_icon": None,
+                "conservato": "0", "sort_order": "0", "indossato_qty": "0", "missing_qty": "0",
+                "assigned_buyer_id": None, "target_qty": None, "note": "''", "updated_at": None,
+            },
+        )
+
+    if _table_exists(conn, "trip_item_variant_qty") and _column_is_not_null(
+        conn, "trip_item_variant_qty", "item_variant_id"
+    ):
+        _rebuild_table(
+            conn, "trip_item_variant_qty",
+            "CREATE TABLE trip_item_variant_qty ("
+            "id INTEGER PRIMARY KEY, "
+            "trip_item_id INTEGER NOT NULL, "
+            "item_variant_id INTEGER, "
+            "trip_luggage_id INTEGER NOT NULL, "
+            "quantity INTEGER NOT NULL DEFAULT 0, "
+            "snap_description VARCHAR(200), "
+            "snap_weight_grams FLOAT, "
+            "CONSTRAINT uq_tripitem_variant_luggage UNIQUE (trip_item_id, item_variant_id, trip_luggage_id)"
+            ")",
+            {
+                "id": None, "trip_item_id": None, "item_variant_id": None, "trip_luggage_id": None,
+                "quantity": "0", "snap_description": None, "snap_weight_grams": None,
+            },
+        )
+
+
 # Elenco ordinato delle migrazioni: indice 0 porta alla versione 1, ecc.
 _MIGRATIONS = [
     _migrate_to_v1,
@@ -698,7 +847,53 @@ _MIGRATIONS = [
     _migrate_to_v23,
     _migrate_to_v24,
     _migrate_to_v25,
+    _migrate_to_v26,
+    _migrate_to_v27,
 ]
+
+
+def _backup_before_migrating(app, from_version: int) -> None:
+    """
+    Copia di sicurezza del database PRIMA di applicare migrazioni a un
+    database che contiene già dati (in data/backups/, la stessa cartella
+    delle copie fatte prima di un ripristino — compare quindi nella
+    pagina Backup). Usa l'API di backup di SQLite, che produce una copia
+    coerente anche in modalità WAL. Se la copia non riesce lo si scrive
+    nei log e si prosegue: un aggiornamento non deve restare bloccato
+    per questo, ma il motivo deve restare visibile.
+    """
+    import sqlite3
+    from datetime import datetime
+    from pathlib import Path
+
+    uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    prefix = "sqlite:///"
+    if not uri.startswith(prefix) or uri[len(prefix):] in ("", ":memory:"):
+        return
+    db_path = Path(uri[len(prefix):])
+    if not db_path.exists():
+        return
+
+    try:
+        source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        try:
+            has_users = source.execute("SELECT COUNT(*) FROM users").fetchone()[0] > 0
+            if not has_users:
+                return  # database appena creato: niente da proteggere
+            backups_dir = db_path.parent / "backups"
+            backups_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            target_path = backups_dir / f"valigia-{stamp}-prima-aggiornamento-schema-v{from_version}.db"
+            target = sqlite3.connect(target_path)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+            app.logger.warning(f"Copia di sicurezza prima dell'aggiornamento dello schema: {target_path}")
+        finally:
+            source.close()
+    except Exception:
+        app.logger.exception("Copia di sicurezza prima della migrazione NON riuscita: proseguo comunque.")
 
 
 def run_migrations(app) -> None:
@@ -706,6 +901,18 @@ def run_migrations(app) -> None:
     from app.extensions import db
 
     with app.app_context():
+        with db.engine.connect() as probe:
+            pending_from = None
+            if _table_exists(probe, "schema_meta"):
+                row = probe.execute(text("SELECT schema_version FROM schema_meta LIMIT 1")).fetchone()
+                version_now = row[0] if row is not None else 0
+            else:
+                version_now = 0
+            if version_now < len(_MIGRATIONS):
+                pending_from = version_now
+        if pending_from is not None:
+            _backup_before_migrating(app, pending_from)
+
         with db.engine.begin() as conn:
             if not _table_exists(conn, "schema_meta"):
                 # db.create_all() dovrebbe averla già creata; per sicurezza

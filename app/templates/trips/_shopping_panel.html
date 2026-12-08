@@ -20,13 +20,16 @@
   <div class="item-list">
     {% for ti in buyer_group.missing_items %}
     <div class="shopping-row">
-      <span class="cat-dot" style="background:{{ ti.item.category.color }};"></span>
+      <span class="cat-dot" style="background:{{ ti.display_category_color }};"></span>
       <div style="flex:1;">
-        <div class="name">{{ ti.item.name }}</div>
+        <div class="name">{{ ti.display_name }}</div>
         <div class="cat-name">
-          {{ ti.item.category.name }} · serve {{ ti.total_qty }} · hai già {{ ti.owned_qty }} ·
+          {{ ti.display_category_name }} · serve {{ ti.total_qty }} · hai già {{ ti.owned_qty }} ·
           <strong style="color:var(--red);">manca {{ ti.missing_qty }}</strong>
-          {% if ti.user_id != ti.assigned_buyer_id and ti.assigned_buyer_id %}
+          {# "di chi è": mostrato ogni volta che la voce non è di chi la sta
+             guardando nel proprio gruppo — chiunque del viaggio può
+             premere "Acquistato", quindi deve essere chiaro per chi compra. #}
+          {% if ti.user_id != buyer_group.user.id %}
           <span class="text-muted">(di {{ ti.user.display_name }})</span>
           {% endif %}
         </div>

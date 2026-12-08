@@ -12,6 +12,14 @@
   </a>
 </div>
 
+{% if frozen %}
+<div class="flash flash-info" style="max-width:720px; margin-bottom:16px;">
+  <i data-lucide="snowflake" class="icon"></i>
+  <span><strong>Viaggio concluso:</strong> le valigie restano quelle usate allora e non si possono più cambiare.
+    Per farlo, <a href="{{ url_for('trips.edit', trip_id=trip.id) }}">sposta la data di ritorno</a> a oggi o più avanti.</span>
+</div>
+{% endif %}
+
 <div class="card" style="padding:0; margin-bottom:22px; max-width:720px;">
   {% if my_active %}
   <table class="simple-table responsive-stack">
@@ -74,7 +82,8 @@
 {% endif %}
 
 {% set inactive = my_available_luggage | rejectattr('id', 'in', my_active_luggage_ids) | list %}
-{% if inactive %}
+{% if frozen %}
+{% elif inactive %}
 <div class="card" style="max-width:720px;">
   <h3 style="font-size:15px; margin-bottom:14px;">Aggiungi un'altra tua valigia</h3>
   <div class="flex gap-sm" style="flex-wrap:wrap;">

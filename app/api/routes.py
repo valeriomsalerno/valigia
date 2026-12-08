@@ -24,6 +24,8 @@ def _forbidden():
 
 def _get_own_trip_item(trip_item_id):
     """Recupera un TripItem verificando che appartenga all'utente corrente. None se non trovato/non tuo."""
+    if trip_item_id is None:
+        return None
     ti = db.session.get(TripItem, trip_item_id)
     if ti is None:
         return None
@@ -34,11 +36,36 @@ def _get_own_trip_item(trip_item_id):
     return ti
 
 
-def _trip_item_payload(trip_item: TripItem) -> dict:
-    from app.utils import trip_stats
+def _frozen():
+    """Risposta per chi prova a modificare la lista di un viaggio concluso (vedi Trip.frozen_at)."""
+    return jsonify({
+        "ok": False,
+        "error": "Questo viaggio è concluso: la lista è congelata. Per modificarla, sposta la data di ritorno.",
+    }), 409
 
+
+def _as_int(value):
+    """Intero da un valore arrivato via JSON, oppure None se non lo è (mai un'eccezione: i dati arrivano dal client)."""
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stats_with_badges(trip, user) -> dict:
+    """Statistiche del viaggio + i due conteggi dei pallini "da comprare" (vedi utils.shopping_badge_counts)."""
+    from app.utils import trip_stats, shopping_badge_counts
+
+    stats = trip_stats(trip, user)
+    stats.update(shopping_badge_counts(user, trip))
+    return stats
+
+
+def _trip_item_payload(trip_item: TripItem) -> dict:
     mismatch_message = None
-    if trip_item.item.default_luggage_type:
+    if trip_item.item is not None and trip_item.item.default_luggage_type:
         mismatch_message = f"{trip_item.item.name} {trip_item.item.mismatch_hint}"
 
     return {
@@ -69,7 +96,7 @@ def _trip_item_payload(trip_item: TripItem) -> dict:
         # salvataggio, esattamente come "quantities" sopra per un
         # oggetto senza modelli.
         "variant_luggage_totals": _variant_totals_by_luggage(trip_item),
-        "stats": trip_stats(trip_item.trip, current_user),
+        "stats": _stats_with_badges(trip_item.trip, current_user),
     }
 
 
@@ -91,18 +118,21 @@ def _variant_totals_by_luggage(trip_item: TripItem) -> dict:
 @login_required
 def update_quantity():
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
+    if trip_item.is_frozen:
+        return _frozen()
 
-    trip_luggage = db.session.get(TripLuggage, data.get("trip_luggage_id"))
+    trip_luggage_id = _as_int(data.get("trip_luggage_id"))
+    trip_luggage = db.session.get(TripLuggage, trip_luggage_id) if trip_luggage_id is not None else None
     if trip_luggage is None or trip_luggage.trip_id != trip_item.trip_id or not trip_luggage.is_usable_by(current_user.id):
         return jsonify({"ok": False, "error": "Valigia non valida."}), 404
 
-    try:
-        quantity = max(0, min(int(data.get("quantity")), 999))
-    except (TypeError, ValueError):
+    quantity = _as_int(data.get("quantity"))
+    if quantity is None:
         return jsonify({"ok": False, "error": "Quantità non valida."}), 400
+    quantity = max(0, min(quantity, 999))
 
     qty_row = next((q for q in trip_item.quantities if q.trip_luggage_id == trip_luggage.id), None)
     if qty_row is None:
@@ -111,8 +141,12 @@ def update_quantity():
     else:
         qty_row.quantity = quantity
 
-    if trip_item.missing_qty > trip_item.total_qty:
-        trip_item.missing_qty = trip_item.total_qty
+    # "Da comprare" NON viene toccato qui: è un numero che decide solo
+    # l'utente (vedi /api/mancante). Prima veniva abbassato in silenzio
+    # a "quanto c'è già nelle valigie" ad ogni tocco su uno stepper —
+    # segnavi 3 pezzi da comprare, ne mettevi 1 in valigia e sulla lista
+    # della spesa ne restava 1; riportando la valigia a 0 spariva del
+    # tutto (bug reale).
 
     db.session.commit()
     payload = _trip_item_payload(trip_item)
@@ -124,13 +158,12 @@ def update_quantity():
 @login_required
 def update_missing_qty():
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
 
-    try:
-        missing_qty = int(data.get("missing_qty"))
-    except (TypeError, ValueError):
+    missing_qty = _as_int(data.get("missing_qty"))
+    if missing_qty is None:
         return jsonify({"ok": False, "error": "Quantità non valida."}), 400
 
     # Nessun tetto legato alla quantità già nelle valigie: si può segnare
@@ -144,18 +177,55 @@ def update_missing_qty():
     return jsonify(payload)
 
 
+@api_bp.route("/acquistato", methods=["POST"])
+@login_required
+def mark_purchased():
+    """
+    Pulsante "Acquistato" della lista della spesa: azzera le unità "da
+    comprare" di una voce. A differenza di /api/mancante (che modifica
+    solo le PROPRIE righe), questo è aperto a QUALUNQUE collaboratore
+    attuale del viaggio, anche per le voci degli altri — decisione
+    esplicita: in famiglia capita di continuo di comprare qualcosa per
+    un'altra persona, e chi lo compra deve poterlo spuntare. (Prima il
+    pulsante passava da /api/mancante e, sulle voci altrui, rispondeva
+    "Non hai accesso a questo oggetto".) Tocca SOLO "da comprare": le
+    quantità nella lista dell'altra persona restano sue.
+    """
+    data = request.get_json(silent=True) or {}
+    trip_item_id = _as_int(data.get("trip_item_id"))
+    trip_item = db.session.get(TripItem, trip_item_id) if trip_item_id is not None else None
+    if trip_item is None or not trip_item.trip.is_accessible_by(current_user):
+        return _forbidden()
+    # La voce deve essere di chi è ANCORA nel viaggio: quelle di un ex
+    # collaboratore sono conservate ma nascoste, quindi non modificabili.
+    if trip_item.user_id not in trip_item.trip.collaborator_ids():
+        return _forbidden()
+
+    trip_item.missing_qty = 0
+    db.session.commit()
+
+    if trip_item.user_id == current_user.id:
+        payload = _trip_item_payload(trip_item)
+    else:
+        payload = {"trip_item_id": trip_item.id, "stats": _stats_with_badges(trip_item.trip, current_user)}
+    payload["ok"] = True
+    payload["is_mine"] = trip_item.user_id == current_user.id
+    return jsonify(payload)
+
+
 @api_bp.route("/indossato", methods=["POST"])
 @login_required
 def update_indossato_qty():
     """Imposta quante unità di un oggetto si indossano direttamente (non vanno in valigia)."""
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
+    if trip_item.is_frozen:
+        return _frozen()
 
-    try:
-        qty = int(data.get("quantity"))
-    except (TypeError, ValueError):
+    qty = _as_int(data.get("quantity"))
+    if qty is None:
         return jsonify({"ok": False, "error": "Quantità non valida."}), 400
 
     trip_item.indossato_qty = max(0, min(qty, 999))
@@ -178,21 +248,24 @@ def update_variant_qty():
     from app.models import ItemVariant, TripItemVariantQty, TripLuggage
 
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
+    if trip_item.is_frozen:
+        return _frozen()
 
-    variant = db.session.get(ItemVariant, data.get("item_variant_id"))
-    if variant is None or variant.item_id != trip_item.item_id:
+    variant_id = _as_int(data.get("item_variant_id"))
+    variant = db.session.get(ItemVariant, variant_id) if variant_id is not None else None
+    if variant is None or trip_item.item_id is None or variant.item_id != trip_item.item_id:
         return jsonify({"ok": False, "error": "Modello non valido."}), 404
 
-    trip_luggage = db.session.get(TripLuggage, data.get("trip_luggage_id"))
+    trip_luggage_id = _as_int(data.get("trip_luggage_id"))
+    trip_luggage = db.session.get(TripLuggage, trip_luggage_id) if trip_luggage_id is not None else None
     if trip_luggage is None or trip_luggage.trip_id != trip_item.trip_id or not trip_luggage.is_usable_by(current_user.id):
         return jsonify({"ok": False, "error": "Valigia non valida."}), 404
 
-    try:
-        qty = int(data.get("quantity"))
-    except (TypeError, ValueError):
+    qty = _as_int(data.get("quantity"))
+    if qty is None:
         return jsonify({"ok": False, "error": "Quantità non valida."}), 400
     qty = max(0, qty)
 
@@ -235,18 +308,20 @@ def update_variant_qty():
 def update_target_qty():
     """Aggiorna la quantità 'obiettivo' per il viaggio (riferimento libero, non vincolante)."""
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
+    if trip_item.is_frozen:
+        return _frozen()
 
     raw = data.get("target_qty")
     if raw in (None, ""):
         trip_item.target_qty = None
     else:
-        try:
-            trip_item.target_qty = max(0, min(int(raw), 999))
-        except (TypeError, ValueError):
+        target = _as_int(raw)
+        if target is None:
             return jsonify({"ok": False, "error": "Quantità non valida."}), 400
+        trip_item.target_qty = max(0, min(target, 999))
 
     db.session.commit()
     payload = _trip_item_payload(trip_item)
@@ -259,7 +334,7 @@ def update_target_qty():
 def assign_purchase():
     """Assegna (o rimuove l'assegnazione de) l'acquisto delle unità mancanti a un altro collaboratore."""
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
 
@@ -267,7 +342,8 @@ def assign_purchase():
     if buyer_id in (None, "", 0):
         trip_item.assigned_buyer_id = None
     else:
-        buyer = db.session.get(User, int(buyer_id))
+        buyer_id = _as_int(buyer_id)
+        buyer = db.session.get(User, buyer_id) if buyer_id is not None else None
         if buyer is None or not trip_item.trip.is_accessible_by(buyer):
             return jsonify({"ok": False, "error": "Utente non valido per questo viaggio."}), 400
         trip_item.assigned_buyer_id = buyer.id
@@ -280,11 +356,11 @@ def assign_purchase():
 @login_required
 def update_note():
     data = request.get_json(silent=True) or {}
-    trip_item = _get_own_trip_item(data.get("trip_item_id"))
+    trip_item = _get_own_trip_item(_as_int(data.get("trip_item_id")))
     if trip_item is None:
         return _forbidden()
 
-    trip_item.note = (data.get("note") or "").strip()[:2000]
+    trip_item.note = str(data.get("note") or "").strip()[:2000]
     db.session.commit()
     return jsonify({"ok": True, "note": trip_item.note})
 
@@ -390,13 +466,32 @@ def reorder_trip_items():
 
     if len({ti.trip_id for ti in by_id.values()}) != 1:
         return jsonify({"ok": False, "error": "Gli oggetti non appartengono allo stesso viaggio."}), 400
-    if len({ti.item.category_id for ti in by_id.values()}) != 1:
+    if any(ti.is_frozen for ti in by_id.values()):
+        return _frozen()
+    if len({ti.display_category_name for ti in by_id.values()}) != 1:
         return jsonify({"ok": False, "error": "Gli oggetti non appartengono alla stessa categoria."}), 400
 
     for order, trip_item_id in enumerate(trip_item_ids):
         by_id[trip_item_id].sort_order = order
     db.session.commit()
     return jsonify({"ok": True})
+
+
+@api_bp.route("/csrf-token")
+@login_required
+def csrf_token():
+    """
+    Un token CSRF valido per la sessione corrente. Lo usano apiFetch
+    (static/js/app.js) quando il server rifiuta quello scritto nella
+    pagina, e la coda offline (static/js/offline.js) prima di rispedire
+    le modifiche: una pagina servita dalla cache del service worker può
+    contenere un token nato in una sessione precedente.
+    """
+    from flask_wtf.csrf import generate_csrf
+
+    response = jsonify({"ok": True, "csrf_token": generate_csrf()})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @api_bp.route("/pagine-offline")
@@ -480,8 +575,9 @@ def toggle_public():
     if model is None:
         return jsonify({"ok": False, "error": "Tipo non riconosciuto."}), 400
 
-    obj = model.query.filter_by(id=obj_id, owner_id=current_user.id).first()
-    if obj is None:
+    obj_id = _as_int(obj_id)
+    obj = model.query.filter_by(id=obj_id, owner_id=current_user.id).first() if obj_id is not None else None
+    if obj is None or (model is Luggage and obj.archived):
         return jsonify({"ok": False, "error": "Non trovato."}), 404
 
     obj.is_public = is_public

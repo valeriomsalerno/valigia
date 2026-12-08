@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.18.0.md](CHANGELOG-3.18.0.md)** — 17 settembre 2026. "Da indossare" è un vero stato.
 - **[CHANGELOG-3.17.0.md](CHANGELOG-3.17.0.md)** — 17 settembre 2026. Filtro "Da indossare" e titoli sui filtri.
 - **[CHANGELOG-3.16.0.md](CHANGELOG-3.16.0.md)** — 17 settembre 2026. Corretto per davvero il limite di utilizzo.
 - **[CHANGELOG-3.15.0.md](CHANGELOG-3.15.0.md)** — 16 settembre 2026. Modelli condivisi, meteo unificato, più luoghi.

@@ -20,9 +20,12 @@ cd valigia
 cp .env.example .env
 ```
 
-Apri `.env` e imposta almeno `SECRET_KEY` con una stringa lunga e
+Apri `.env` e imposta `SECRET_KEY` con una stringa lunga e
 casuale (`python3 -c "import secrets; print(secrets.token_hex(32))"`).
-Personalizza anche `ADMIN_USERNAME`/`ADMIN_PASSWORD` se vuoi (le
+Se la lasci al valore di esempio l'app ne genera una da sola e la
+conserva in `data/.secret_key` (non parte mai con una chiave nota).
+Se usi l'app solo dal tuo dominio https, imposta anche
+`SESSION_COOKIE_SECURE=true`. Personalizza anche `ADMIN_USERNAME`/`ADMIN_PASSWORD` se vuoi (le
 credenziali di partenza, che dovrai comunque cambiare al primo accesso).
 
 ```bash
@@ -79,7 +82,11 @@ del database Notion originale.
   vede/modifica SOLO la propria lista, mai quella dell'altro.
 - Quello che si condivide è: meta/date/note del viaggio (solo il
   proprietario le modifica) e la lista della spesa (visibile a tutti,
-  divisa per chi compra cosa).
+  divisa per chi compra cosa). "Acquistato" può premerlo chiunque
+  partecipi al viaggio, anche sulle voci degli altri.
+- Togliendo una condivisione, la lista di quella persona non viene
+  cancellata: resta conservata (nascosta) e la ritrova com'era se il
+  viaggio le viene condiviso di nuovo.
 - Ogni utente può modificare il proprio nome/nickname dal menu utente
   ("Profilo"); l'admin può farlo per chiunque dalla sezione Utenti.
 
@@ -90,24 +97,66 @@ dell'immagine) e, dalla v2.1.0, un sistema di migrazioni automatiche
 aggiorna lo schema del database ad ogni avvio senza mai cancellare
 nulla: puoi sempre limitarti a `docker compose up -d --build`.
 
+## Viaggi conclusi
+
+Dal giorno dopo la data di ritorno la lista di un viaggio viene
+**congelata**: resta esattamente com'era, anche se in seguito rinomini,
+modifichi o elimini dal catalogo gli oggetti (o le valigie) che avevi
+usato, e gli oggetti nuovi non ci entrano. Quantità e valigie di un
+viaggio concluso non si possono più modificare; restano utilizzabili la
+lista della spesa e le note. Per riaprirlo basta spostare la data di
+ritorno a oggi o più avanti (Modifica viaggio).
+
 ## Backup e ripristino
 
 Dalla sezione **Backup** (menu, solo admin):
-- **Esporta**: scarica l'intero database (tutti gli utenti, cataloghi,
-  viaggi, valigie) in un unico file `.db`.
-- **Ripristina**: carica un file `.db` precedentemente esportato per
-  sostituire tutti i dati attuali. Viene creata automaticamente una
-  copia di sicurezza dei dati precedenti prima del ripristino
-  (`data/backups/`). Dopo un ripristino, riavvia il container
+- **Scarica backup completo (.zip)**: il database (tutti gli utenti,
+  cataloghi, viaggi, valigie) più le foto degli oggetti, le copertine
+  caricate a mano e il catalogo di base personalizzato. È l'unico file
+  che serve per ricostruire tutto su un'altra macchina.
+- **Solo database (.db)**: come sopra ma senza foto e copertine.
+- **Ripristina**: carica un `.zip` (o un `.db`, anche esportato da una
+  versione precedente) per sostituire tutti i dati attuali. Quelli di
+  prima non vengono buttati: database, foto e copertine vengono messi
+  da parte in `data/backups/`. Dopo un ripristino, riavvia il container
   (`docker compose restart`) per essere certo che tutti i processi
   vedano i dati appena ripristinati.
 
-**Backup automatici periodici** (facoltativo, lato host): un semplice
-cron che copia il file basta, dato che è autosufficiente:
+In `data/backups/` finisce anche una copia automatica del database
+prima di ogni aggiornamento che ne modifica la struttura. Nessuna di
+queste copie viene cancellata da sola: se occupano troppo spazio,
+elimina a mano le più vecchie.
+
+**Backup automatici periodici** (facoltativo, lato host): usa il comando
+`flask backup`, che produce lo stesso `.zip` completo della pagina
+Backup. **Non copiare il file `valigia.db` con `cp`** mentre l'app è
+accesa: il database lavora in modalità WAL (parte dei dati recenti vive
+in un file separato), quindi la copia può risultare incompleta o
+illeggibile — e te ne accorgeresti solo il giorno in cui ti serve.
+
 ```bash
-# crontab -e sull'host, es. ogni notte alle 3:00
-0 3 * * * cp /percorso/valigia/data/valigia.db /percorso/backup-esterno/valigia-$(date +\%F).db
+# crontab -e sull'host, es. ogni notte alle 3:00.
+# Scrive in ./data/backups/ e tiene solo gli ultimi 14 backup programmati
+# (senza --conserva non viene mai cancellato nulla).
+0 3 * * * cd /percorso/valigia && docker compose exec -T valigia flask backup --conserva 14
+
+# Poi copia i file altrove: un backup che sta sullo stesso disco dei
+# dati non protegge da un guasto del disco.
+30 3 * * * rsync -a /percorso/valigia/data/backups/ /percorso/backup-esterno/valigia/
 ```
+
+## Sicurezza
+
+- Le password nuove devono avere almeno 8 caratteri; dopo 5 tentativi
+  di accesso sbagliati di fila un utente resta bloccato per un tempo
+  crescente (da 1 a 15 minuti). L'amministratore lo sblocca subito
+  reimpostandogli la password dalla sezione Utenti.
+- L'app è raggiungibile da Internet tramite il tunnel: chiunque conosca
+  l'indirizzo arriva alla pagina di accesso. Se vuoi un livello in più,
+  **Cloudflare Access** (gratuito per uso personale) può chiedere
+  un'autenticazione *prima* ancora che la richiesta arrivi all'app.
+- Su un dispositivo condiviso usa "Esci": cancella anche le pagine
+  salvate per l'uso offline.
 
 ## Importare (o reimportare) un catalogo da Notion
 
@@ -129,7 +178,8 @@ già creato.
 ```bash
 docker compose logs -f                                    # log
 docker compose up -d --build                               # aggiorna
-docker compose exec valigia flask reset-admin-password "x"  # password admin dimenticata
+docker compose exec valigia flask reset-admin-password "x"  # password admin dimenticata (o admin bloccato)
+docker compose exec valigia flask backup                    # backup completo in data/backups/
 ```
 
 ## Sviluppo locale (senza Docker)
@@ -140,8 +190,12 @@ pip install -r requirements.txt
 python wsgi.py          # http://127.0.0.1:8000
 ```
 
+Serve Python 3.10 o più recente (l'immagine Docker usa la 3.12).
+
 **Test:**
 ```bash
 pip install pytest
 VALIGIA_ENV=testing pytest -q
 ```
+Gli stessi test girano automaticamente su GitHub ad ogni push
+(`.github/workflows/test.yml`).

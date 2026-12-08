@@ -11,9 +11,18 @@ from wtforms import (
     StringField, PasswordField, SelectField, IntegerField, TextAreaField,
     DateField, BooleanField, SubmitField, FloatField,
 )
-from wtforms.validators import DataRequired, Length, EqualTo, NumberRange, Optional
+from wtforms.validators import DataRequired, Length, EqualTo, NumberRange, Optional, Regexp
 
+from app.config import Config
 from app.models import QuantityRule, UserRole, LuggageType
+
+_PASSWORD_LENGTH = Length(
+    min=Config.PASSWORD_MIN_LENGTH, max=128,
+    message=f"La password deve avere almeno {Config.PASSWORD_MIN_LENGTH} caratteri.",
+)
+# Colore di una categoria: finisce tale e quale in uno style="..." in
+# pagina, quindi si accetta SOLO un esadecimale (#RGB o #RRGGBB).
+HEX_COLOR_PATTERN = r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
 
 
 class DecimalCommaFloatField(FloatField):
@@ -58,9 +67,7 @@ class LoginForm(FlaskForm):
 
 class ChangePasswordForm(FlaskForm):
     current_password = PasswordField("Password attuale", validators=[DataRequired()])
-    new_password = PasswordField(
-        "Nuova password", validators=[DataRequired(), Length(min=4, max=128)]
-    )
+    new_password = PasswordField("Nuova password", validators=[DataRequired(), _PASSWORD_LENGTH])
     confirm_password = PasswordField(
         "Conferma nuova password",
         validators=[DataRequired(), EqualTo("new_password", message="Le password non coincidono.")],
@@ -70,7 +77,9 @@ class ChangePasswordForm(FlaskForm):
 
 class CategoryForm(FlaskForm):
     name = StringField("Nome categoria", validators=[DataRequired(), Length(max=120)])
-    color = StringField("Colore", validators=[DataRequired(), Length(min=4, max=7)])
+    color = StringField("Colore", validators=[
+        DataRequired(), Regexp(HEX_COLOR_PATTERN, message="Colore non valido: usa un esadecimale, es. #8C6D46."),
+    ])
     icon = StringField("Icona", validators=[Optional(), Length(max=40)])
     is_clothing = BooleanField("Vestiti (mostrati di default nel Calendario)")
     submit = SubmitField("Salva categoria")
@@ -161,9 +170,7 @@ class LuggageForm(FlaskForm):
 class NewUserForm(FlaskForm):
     username = StringField("Nickname (per l'accesso)", validators=[DataRequired(), Length(max=80)])
     full_name = StringField("Nome e cognome", validators=[Optional(), Length(max=150)])
-    password = PasswordField(
-        "Password iniziale", validators=[DataRequired(), Length(min=4, max=128)]
-    )
+    password = PasswordField("Password iniziale", validators=[DataRequired(), _PASSWORD_LENGTH])
     role = SelectField(
         "Ruolo",
         choices=[(UserRole.MEMBER, "Membro"), (UserRole.ADMIN, "Amministratore")],

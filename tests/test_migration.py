@@ -104,6 +104,7 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
     app = create_app("development")
 
     with app.app_context():
+        from app.extensions import db
         from app.models import Item, Trip, TripLuggage, TripItem, TripItemQty, Luggage, LuggageType
 
         # --- Le valigie sono state create dai vecchi tipi di bagaglio -------
@@ -146,10 +147,25 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
         # "NOT NULL constraint failed: trip_item_qty.trip_bag_id" —
         # impediva di aprire un viaggio o crearne uno nuovo.
         new_qty = TripItemQty(trip_item_id=trip_item.id, trip_luggage_id=trip_luggages[0].id, quantity=0)
-        from app.extensions import db
         db.session.add(new_qty)
         db.session.commit()  # non deve sollevare IntegrityError
         assert new_qty.id is not None
+
+        # --- v3.19.0: prima di toccare un database con dati ne è stata
+        # fatta una copia, ed è la copia dello schema VECCHIO (quello di
+        # partenza: ha ancora la tabella trip_bags). -------------------------
+        copies = list((Path(tmp_dir) / "backups").glob("valigia-*-prima-aggiornamento-schema-v0.db"))
+        assert len(copies) == 1
+        saved = sqlite3.connect(copies[0])
+        assert saved.execute("SELECT COUNT(*) FROM trip_bags").fetchone()[0] == 2
+        assert saved.execute("SELECT quantity FROM trip_item_qty WHERE id = 1").fetchone()[0] == 5
+        saved.close()
+
+        # --- v3.19.0: trip_items.item_id ora può essere vuoto (viaggi
+        # conclusi il cui oggetto è stato eliminato dal catalogo). ------------
+        info = {r[1]: r for r in db.session.execute(db.text("PRAGMA table_info(trip_items)")).fetchall()}
+        assert info["item_id"][3] == 0
+        assert {"snap_name", "snap_category_name", "snap_weight_grams"} <= set(info)
 
         # --- La migrazione è idempotente: rilanciarla non duplica nulla -------
         from app.migrations import run_migrations
@@ -391,3 +407,139 @@ def test_migration_v13_v14_fixes_variant_unique_constraint(monkeypatch):
             db.session.add(dup)
             db.session.commit()
         db.session.rollback()
+
+
+def test_migration_v27_makes_item_reference_optional_without_losing_rows(monkeypatch, tmp_path):
+    """
+    v3.19.0 (viaggi conclusi "congelati"): trip_items.item_id e
+    trip_item_variant_qty.item_variant_id devono poter restare vuoti,
+    perché in un viaggio concluso la riga sopravvive all'eliminazione
+    dell'oggetto dal catalogo. In SQLite togliere un NOT NULL significa
+    RICOSTRUIRE la tabella: qui si parte da un database com'era alla
+    v3.18.0 (schema 25, colonne ancora obbligatorie, con dati veri e una
+    colonna residua di versioni passate) e si verifica che dopo
+    l'aggiornamento ci siano tutte le righe, con gli stessi valori.
+    """
+    db_path = tmp_path / "valigia.db"
+    monkeypatch.setenv("SECRET_KEY", "test-migration-secret")
+    monkeypatch.setenv("VALIGIA_DATABASE_URI_OVERRIDE", f"sqlite:///{db_path}")
+
+    from datetime import date, timedelta
+    from app import create_app
+    from app.extensions import db
+
+    app = create_app("development")
+    with app.app_context():
+        from app.models import Category, Item, ItemVariant, Trip, TripItem, TripItemVariantQty, User
+        from app.utils import ensure_default_trip_luggages, sync_trip_items, user_trip_luggages
+
+        admin = User.query.first()
+        cat = Category.query.filter_by(owner_id=admin.id).first()
+        shirts = Item(owner_id=admin.id, name="Camicie", category_id=cat.id)
+        db.session.add(shirts)
+        db.session.commit()
+        variant = ItemVariant(item_id=shirts.id, description="Lino bianca", owned_qty=2)
+        db.session.add(variant)
+        trip = Trip(owner_id=admin.id, destination="Lisbona",
+                    start_date=date.today(), end_date=date.today() + timedelta(days=3))
+        db.session.add(trip)
+        db.session.commit()
+        ensure_default_trip_luggages(trip, admin)
+        sync_trip_items(trip, admin)
+        ti = TripItem.query.filter_by(trip_id=trip.id, item_id=shirts.id).one()
+        ti.target_qty, ti.missing_qty, ti.note = 4, 2, "stirare prima"
+        db.session.add(TripItemVariantQty(
+            trip_item_id=ti.id, item_variant_id=variant.id,
+            trip_luggage_id=user_trip_luggages(trip, admin)[0].id, quantity=3,
+        ))
+        db.session.commit()
+        trip_item_id, variant_id = ti.id, variant.id
+        db.session.remove()
+        db.engine.dispose()
+
+    # Riporta le due tabelle a com'erano prima della v3.19.0: riferimento
+    # obbligatorio, niente colonne "istantanea", schema dichiarato a 25.
+    conn = sqlite3.connect(db_path)
+    rows_before = conn.execute(
+        "SELECT id, trip_id, item_id, user_id, target_qty, missing_qty, note, sort_order FROM trip_items ORDER BY id"
+    ).fetchall()
+    variant_rows_before = conn.execute(
+        "SELECT id, trip_item_id, item_variant_id, trip_luggage_id, quantity FROM trip_item_variant_qty ORDER BY id"
+    ).fetchall()
+    assert len(rows_before) > 10 and len(variant_rows_before) == 1
+    conn.executescript("""
+        ALTER TABLE trip_items RENAME TO ti_tmp;
+        CREATE TABLE trip_items (
+            id INTEGER NOT NULL PRIMARY KEY, trip_id INTEGER NOT NULL, item_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL, conservato BOOLEAN NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0,
+            indossato_qty INTEGER NOT NULL DEFAULT 0, missing_qty INTEGER NOT NULL DEFAULT 0,
+            assigned_buyer_id INTEGER, target_qty INTEGER, note TEXT NOT NULL DEFAULT '', updated_at DATETIME,
+            colonna_di_una_vecchia_versione TEXT DEFAULT 'da conservare',
+            CONSTRAINT uq_trip_item UNIQUE (trip_id, item_id)
+        );
+        INSERT INTO trip_items (id, trip_id, item_id, user_id, conservato, sort_order, indossato_qty,
+                                missing_qty, assigned_buyer_id, target_qty, note, updated_at)
+            SELECT id, trip_id, item_id, user_id, conservato, sort_order, indossato_qty,
+                   missing_qty, assigned_buyer_id, target_qty, note, updated_at FROM ti_tmp;
+        DROP TABLE ti_tmp;
+
+        ALTER TABLE trip_item_variant_qty RENAME TO vq_tmp;
+        CREATE TABLE trip_item_variant_qty (
+            id INTEGER PRIMARY KEY, trip_item_id INTEGER NOT NULL, item_variant_id INTEGER NOT NULL,
+            trip_luggage_id INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 0,
+            CONSTRAINT uq_tripitem_variant_luggage UNIQUE (trip_item_id, item_variant_id, trip_luggage_id)
+        );
+        INSERT INTO trip_item_variant_qty SELECT id, trip_item_id, item_variant_id, trip_luggage_id, quantity FROM vq_tmp;
+        DROP TABLE vq_tmp;
+
+        ALTER TABLE trips DROP COLUMN frozen_at;
+        UPDATE schema_meta SET schema_version = 25;
+    """)
+    conn.commit()
+    conn.close()
+
+    app = create_app("development")
+
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT schema_version FROM schema_meta").fetchone()[0] >= 27
+    info = {r[1]: r for r in conn.execute("PRAGMA table_info(trip_items)").fetchall()}
+    assert info["item_id"][3] == 0 and "snap_name" in info
+    variant_info = {r[1]: r for r in conn.execute("PRAGMA table_info(trip_item_variant_qty)").fetchall()}
+    assert variant_info["item_variant_id"][3] == 0 and "snap_description" in variant_info
+
+    assert conn.execute(
+        "SELECT id, trip_id, item_id, user_id, target_qty, missing_qty, note, sort_order FROM trip_items ORDER BY id"
+    ).fetchall() == rows_before
+    assert conn.execute(
+        "SELECT id, trip_item_id, item_variant_id, trip_luggage_id, quantity FROM trip_item_variant_qty ORDER BY id"
+    ).fetchall() == variant_rows_before
+    # Anche la colonna che il codice non conosce più ha attraversato la ricostruzione.
+    assert conn.execute(
+        "SELECT COUNT(*) FROM trip_items WHERE colonna_di_una_vecchia_versione = 'da conservare'"
+    ).fetchone()[0] == len(rows_before)
+    conn.close()
+
+    # Copia di sicurezza presa PRIMA di ricostruire, dallo schema 25.
+    assert len(list((tmp_path / "backups").glob("valigia-*-prima-aggiornamento-schema-v25.db"))) == 1
+
+    # E lo scopo di tutto: concluso il viaggio, eliminare oggetto e modello lascia la riga com'era.
+    with app.app_context():
+        from app.models import Item, ItemVariant, Trip, TripItem
+        from app.utils import freeze_due_trips
+
+        trip = Trip.query.filter_by(destination="Lisbona").one()
+        trip.start_date, trip.end_date = date.today() - timedelta(days=9), date.today() - timedelta(days=2)
+        db.session.commit()
+        assert freeze_due_trips() == 1
+
+        db.session.delete(db.session.get(ItemVariant, variant_id))
+        db.session.commit()
+        db.session.delete(Item.query.filter_by(name="Camicie").one())
+        db.session.commit()
+
+        ti = db.session.get(TripItem, trip_item_id)
+        assert ti.item_id is None and ti.display_name == "Camicie"
+        assert (ti.target_qty, ti.missing_qty, ti.note) == (4, 2, "stirare prima")
+        assert ti.variant_summary() == [{"description": "Lino bianca", "weight_grams": None, "quantity": 3}]
+        db.session.remove()
+        db.engine.dispose()

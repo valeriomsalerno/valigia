@@ -2896,9 +2896,12 @@ def test_delete_archived_item_with_trip_history_cascades(app):
     """
     Richiesta esplicita: un oggetto ARCHIVIATO deve poter essere
     eliminato definitivamente anche se compare ancora in viaggi
-    passati — a differenza di un oggetto attivo. La cascata su
-    Item.trip_items (cascade="all, delete-orphan") deve occuparsi di
-    rimuovere anche quelle righe, senza errori di integrità referenziale.
+    passati — a differenza di un oggetto attivo. Le sue righe nei
+    viaggi ancora APERTI (come quello di questo test, che parte oggi)
+    vengono rimosse insieme a lui, senza errori di integrità
+    referenziale. Dalla v3.19.0 quelle nei viaggi CONCLUSI invece
+    restano, con la loro istantanea — vedi models.py::
+    _protect_frozen_history e tests/test_v3_19.py.
     """
     client = app.test_client()
     client.post("/login", data={"username": "admin", "password": "admin"}, follow_redirects=True)

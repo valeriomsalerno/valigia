@@ -192,7 +192,7 @@
           </button>
         </form>
         <form method="post" action="{{ url_for('catalog.delete_item', item_id=item.id) }}"
-              onsubmit="return confirm('Eliminare definitivamente questo oggetto?{{ (' Verrà rimosso anche da ' ~ item.trip_items|length ~ ' viaggi passati.') if item.trip_items else '' }} L\'azione non è reversibile.');">
+              onsubmit="return confirm('Eliminare definitivamente questo oggetto dal catalogo?{{ ' Verrà tolto dai viaggi ancora aperti; nei viaggi già conclusi resta com\\\'era.' if item.trip_items else '' }} L\'azione non è reversibile.');">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-danger btn-sm" {{ 'disabled' if item.trip_items and not item.archived }}>
             <i data-lucide="trash-2" class="icon"></i> Elimina definitivamente
@@ -238,7 +238,7 @@
               </form>
               <a href="{{ url_for('catalog.edit_variant', item_id=item.id, variant_id=v.id, **nav_kwargs) }}" class="btn btn-ghost btn-sm"><i data-lucide="pencil" class="icon"></i></a>
               <form method="post" action="{{ url_for('catalog.delete_variant', item_id=item.id, variant_id=v.id) }}" style="display:inline;"
-                    onsubmit="return confirm('Eliminare il modello \'{{ v.description }}\'? Le quantità già specificate per i viaggi andranno perse.');">
+                    onsubmit="return confirm({{ ('Eliminare il modello "' ~ v.description ~ '"? Le quantità già specificate nei viaggi ancora aperti andranno perse; i viaggi conclusi restano com\'erano.') | tojson | forceescape }});">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn btn-ghost btn-sm"><i data-lucide="trash-2" class="icon"></i></button>
               </form>

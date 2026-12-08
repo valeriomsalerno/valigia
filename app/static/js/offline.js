@@ -28,6 +28,14 @@
  *    dello stato, statistiche della valigia, avvisi) NON si aggiornano
  *    — richiedono un calcolo che avviene solo lato server. Il valore
  *    scritto dall'utente resta comunque visibile e non si perde.
+ * 5. Una modifica esce dalla coda SOLO quando il server ha dato una
+ *    risposta definitiva: accettata, oppure rifiutata per un motivo che
+ *    non cambierà riprovando (es. l'oggetto non esiste più). In tutti
+ *    gli altri casi — sessione scaduta, token da rinnovare, server in
+ *    errore, pagina di un wifi con accesso da confermare — resta in
+ *    coda e si riprova più tardi. (Bug reale corretto: prima veniva
+ *    tolta dalla coda a QUALUNQUE risposta, e l'app annunciava
+ *    "sincronizzate" anche quando il server le aveva rifiutate tutte.)
  */
 
 (function () {
@@ -40,7 +48,7 @@
   // segnalato: "un errore di comunicazione, ma non si capisce il
   // motivo"). Qui è meglio un errore di rete esplicito e comprensibile
   // che un salvataggio accodato ma incoerente con lo stato reale.
-  const ELIGIBLE_PATHS = ["/api/quantita", "/api/obiettivo", "/api/mancante", "/api/indossato"];
+  const ELIGIBLE_PATHS = ["/api/quantita", "/api/obiettivo", "/api/mancante", "/api/indossato", "/api/acquistato"];
   const DB_NAME = "valigia-offline";
   const DB_VERSION = 1;
   const STORE = "pending";
@@ -103,6 +111,7 @@
     if (url.startsWith("/api/quantita")) return `quantità (oggetto #${body.trip_item_id})`;
     if (url.startsWith("/api/obiettivo")) return `obiettivo (oggetto #${body.trip_item_id})`;
     if (url.startsWith("/api/mancante")) return `da comprare (oggetto #${body.trip_item_id})`;
+    if (url.startsWith("/api/acquistato")) return `acquistato (oggetto #${body.trip_item_id})`;
     if (url.startsWith("/api/indossato")) return `indossato (oggetto #${body.trip_item_id})`;
     if (url.startsWith("/api/variante")) return `modello (oggetto #${body.trip_item_id})`;
     return "modifica";
@@ -137,43 +146,125 @@
     }
   }
 
-  let flushing = false;
+  async function clear() {
+    try {
+      const db = await openDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).clear();
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (e) {
+      /* niente da svuotare */
+    }
+    updateBanner();
+  }
 
-  /** Rispedisce le azioni in coda, IN ORDINE. Si ferma al primo vero errore di rete (si ritenta più tardi). */
+  let flushing = false;
+  let loginHintShown = false;
+
+  /**
+   * Spedisce UNA voce della coda. Esito:
+   *   "ok"       -> salvata dal server: si toglie dalla coda
+   *   "rejected" -> rifiuto definitivo (riprovare non cambierebbe nulla): si toglie, ma lo si dice
+   *   "csrf"     -> token da rinnovare: chi chiama lo rinnova e ritenta
+   *   "auth"     -> sessione scaduta: resta in coda finché non si rientra
+   *   "later"    -> rete assente o risposta non attendibile: resta in coda
+   */
+  async function sendEntry(item) {
+    let res;
+    try {
+      res = await fetch(item.url, {
+        method: item.method,
+        headers: { "Content-Type": "application/json", "X-CSRFToken": window.CSRF_TOKEN },
+        body: item.body,
+      });
+    } catch (e) {
+      return { outcome: "later" };
+    }
+
+    let payload = null;
+    try {
+      payload = await res.json();
+    } catch (e) {
+      // Non è JSON: non è una risposta dell'app (pagina di errore di un
+      // proxy, portale di accesso di un wifi, server in riavvio...).
+      return { outcome: "later" };
+    }
+    if (!payload || typeof payload !== "object") return { outcome: "later" };
+    if (res.status === 401 || payload.auth) return { outcome: "auth" };
+    if (payload.csrf) return { outcome: "csrf" };
+    if (res.status >= 500) return { outcome: "later" };
+    if (payload.ok) return { outcome: "ok" };
+    return { outcome: "rejected", error: payload.error };
+  }
+
+  /** Rispedisce le azioni in coda, IN ORDINE. Si ferma alla prima che non ottiene una risposta definitiva (si ritenta più tardi). */
   async function flush() {
     if (flushing) return;
     if (!navigator.onLine) return;
     flushing = true;
-    let syncedAny = false;
+    let synced = 0;
+    let rejected = 0;
+    let firstRejection = "";
+    let needsLogin = false;
 
     try {
       const items = await getAll();
+      if (items.length === 0) return;
       items.sort((a, b) => a.ts - b.ts);
 
-      for (const item of items) {
-        try {
-          const res = await fetch(item.url, {
-            method: item.method,
-            headers: { "Content-Type": "application/json", "X-CSRFToken": window.CSRF_TOKEN },
-            body: item.body,
-          });
-          // Risposta arrivata (anche un rifiuto, es. dati non più
-          // validi): non ha senso ritentarla all'infinito, va scartata
-          // per non bloccare le voci successive in coda.
-          await removeEntry(item.id);
-          syncedAny = true;
-        } catch (e) {
-          break; // ancora offline: ferma qui, ritenta al prossimo giro
+      // La pagina può essere rimasta aperta a lungo (o arrivare dalla
+      // copia offline): il token che contiene può non valere più.
+      if (window.refreshCsrfToken) {
+        const fresh = await window.refreshCsrfToken();
+        if (fresh === "auth") {
+          needsLogin = true;
+          return;
         }
       }
+
+      for (const item of items) {
+        let result = await sendEntry(item);
+        if (result.outcome === "csrf" && window.refreshCsrfToken) {
+          const fresh = await window.refreshCsrfToken();
+          if (fresh === true) result = await sendEntry(item);
+          else if (fresh === "auth") result = { outcome: "auth" };
+        }
+
+        if (result.outcome === "ok") {
+          await removeEntry(item.id);
+          synced += 1;
+        } else if (result.outcome === "rejected") {
+          await removeEntry(item.id);
+          rejected += 1;
+          if (!firstRejection) firstRejection = result.error || "";
+        } else {
+          if (result.outcome === "auth") needsLogin = true;
+          break; // resta in coda (insieme a tutte le successive): si ritenta al prossimo giro
+        }
+      }
+    } catch (e) {
+      /* IndexedDB non disponibile: niente da sincronizzare */
     } finally {
       flushing = false;
       updateBanner();
-      if (syncedAny) {
-        const remaining = await count();
-        if (remaining === 0 && window.showToast) {
+
+      if (window.showToast) {
+        if (rejected > 0) {
+          const quante = rejected === 1 ? "1 modifica fatta offline non è stata accettata" : `${rejected} modifiche fatte offline non sono state accettate`;
+          window.showToast(`${quante} dal server${firstRejection ? ": " + firstRejection : "."}`, "error");
+        }
+        if (needsLogin && !loginHintShown) {
+          loginHintShown = true; // una volta per pagina, non ogni 20 secondi
+          window.showToast("Accedi di nuovo per sincronizzare le modifiche fatte offline: restano salvate su questo dispositivo.", "error");
+        }
+        if (synced > 0 && rejected === 0 && (await count()) === 0) {
           window.showToast("Modifiche fatte offline sincronizzate.", "success");
         }
+      }
+      if (synced > 0 || rejected > 0) {
         if (window.refreshLiveStats) window.refreshLiveStats();
         if (typeof refreshShoppingPanel === "function") refreshShoppingPanel();
       }
@@ -224,5 +315,5 @@
     flush();
   });
 
-  window.offlineQueue = { isEligible, enqueue, flush, count };
+  window.offlineQueue = { isEligible, enqueue, flush, count, clear };
 })();
