@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.21.0.md](CHANGELOG-3.21.0.md)** — 8 dicembre 2026. Miniature di foto e copertine.
 - **[CHANGELOG-3.20.0.md](CHANGELOG-3.20.0.md)** — 8 dicembre 2026. Backup automatico ogni giorno.
 - **[CHANGELOG-3.19.0.md](CHANGELOG-3.19.0.md)** — 8 dicembre 2026. Viaggi conclusi congelati, lista della spesa affidabile, sicurezza, backup completo.
 - **[CHANGELOG-3.18.0.md](CHANGELOG-3.18.0.md)** — 17 settembre 2026. "Da indossare" è un vero stato.

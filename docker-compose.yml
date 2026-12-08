@@ -22,6 +22,11 @@ services:
     build: .
     container_name: valigia
     restart: unless-stopped
+    # Nessun processo nel container può ottenere più privilegi di quelli
+    # con cui è partito (l'app gira come utente `valigia`, vedi
+    # scripts/drop_privileges.py: ridurli resta possibile, riprenderli no).
+    security_opt:
+      - no-new-privileges:true
     ports:
       # Solo localhost: cloudflared sull'host si collega qui.
       - "127.0.0.1:4825:8000"

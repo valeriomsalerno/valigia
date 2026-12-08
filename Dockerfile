@@ -23,7 +23,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN mkdir -p /app/data && chmod +x /app/entrypoint.sh
+# L'utente senza privilegi con cui gira l'app. Il container PARTE ancora
+# come root (niente `USER` qui): entrypoint.sh deve prima assegnare a
+# questo utente la cartella dei dati montata dall'host, poi rinuncia ai
+# privilegi da solo — vedi scripts/drop_privileges.py.
+RUN useradd --system --uid 10001 --user-group --home-dir /app/data --no-create-home --shell /usr/sbin/nologin valigia \
+    && mkdir -p /app/data && chmod +x /app/entrypoint.sh
 
 EXPOSE 8000
 
