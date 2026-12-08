@@ -585,6 +585,12 @@ def _send_photo(path):
     """Invia una foto lasciando che il browser la tenga in cache privata per un giorno (non cambia quasi mai, e prima veniva richiesta di nuovo ad ogni pagina)."""
     from flask import send_file
 
+    # ?mini=1: la versione piccola, per gli elenchi (vedi app/thumbnails.py).
+    # Se non si riesce a crearla si serve l'originale, come sempre.
+    if request.args.get("mini"):
+        from app.thumbnails import thumbnail_for, PHOTO_THUMB_PX
+        path = thumbnail_for(path, PHOTO_THUMB_PX) or path
+
     response = send_file(path, max_age=86400)
     response.headers["Cache-Control"] = "private, max-age=86400"
     return response

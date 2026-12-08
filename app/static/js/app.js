@@ -349,7 +349,9 @@ function initPhotoZoom() {
     const trigger = e.target.closest("[data-photo-zoom-trigger]");
     if (!trigger) return;
     e.preventDefault();
-    img.src = trigger.currentSrc || trigger.src;
+    // data-full-src: nel riquadro c'è la miniatura, ingrandendo si
+    // carica l'originale (senza, lo zoom mostrerebbe 200 pixel sgranati).
+    img.src = trigger.dataset.fullSrc || trigger.currentSrc || trigger.src;
     img.alt = trigger.alt || "";
     overlay.style.display = "flex";
   });

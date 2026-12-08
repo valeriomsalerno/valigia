@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.20.0** (rilasciata 8 dicembre 2026). Changelog
+**Versione corrente: v3.21.0** (rilasciata 8 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -54,6 +54,7 @@ valigia/
 │   ├── models.py          # TUTTI i modelli (vedi sezione 4)
 │   ├── migrations.py      # migrazioni leggere, applicate ad ogni avvio (vedi sezione 8)
 │   ├── forms.py           # WTForms
+│   ├── thumbnails.py      # miniature di foto e copertine, create alla prima richiesta (vedi 4.57)
 │   ├── utils.py           # automazioni, sync PERSONALE, statistiche/peso, lista spesa condivisa
 │   ├── importer.py        # importazione catalogo di base / CSV Notion (per utente)
 │   ├── cli.py              # flask reset-admin-password / import-notion / list-users / backup
@@ -633,6 +634,36 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.57. Miniature di foto e copertine (v3.21.0)
+
+**Bug reale.** "Noto molta lentezza": ogni riquadro foto da 36 px
+caricava il file originale. Nuovo modulo `app/thumbnails.py`
+(`thumbnail_for(path, max_px)`), nuove dipendenze Pillow e pillow-heif.
+
+**Come si chiede.** Stesse route di prima con `?mini=1`:
+`catalog.item_photo_file`, `catalog.variant_photo_file` (200 px) e
+`trips.cover_image_file` (900 px). Il controllo di accesso è quello
+della route, identico per originale e miniatura. Nei template ogni
+`<img>` di una foto ha `src` = miniatura e `data-full-src` = originale;
+`initPhotoZoom` (app.js) ingrandisce `data-full-src`. Per le copertine
+negli elenchi: `Trip.cover_thumb_url` (quelle di Wikipedia restano
+l'indirizzo esterno). L'intestazione del viaggio usa ancora l'originale.
+
+**Regola per chi aggiunge una foto in un template:** `mini=1` nel `src`
+e l'originale in `data-full-src`.
+
+**Scelte.** (1) Creazione pigra alla prima richiesta, in
+`data/thumb-cache/<cartella>/<nome>-<px>-<mtime>-<dimensione>.jpg`:
+nessuna migrazione, e sostituire una foto invalida la miniatura da
+sola. (2) Scrittura su file temporaneo + rinomina (due worker gunicorn).
+(3) Se la miniatura non si può creare si serve l'originale. (4) Limite
+di 60 megapixel sull'immagine sorgente. (5) `thumb-cache` non è in
+`MEDIA_DIRS` del backup. (6) Rotazione EXIF applicata; trasparenza su
+sfondo bianco.
+
+**Non fatto.** Gli originali non vengono ridimensionati al caricamento
+(il backup resta grande quanto le foto caricate).
 
 ## 4.56. Backup automatico dentro il container (v3.20.0)
 
