@@ -8,23 +8,25 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.21.0 — 8 dicembre 2026 — Miniature: liste con foto molto più veloci
+## v3.22.0 — 9 dicembre 2026 — L'app non gira più come amministratore del container
 
-### Corretto: lentezza nelle pagine con molte foto
+### Sicurezza
 
-Le foto degli oggetti si vedono quasi sempre in un riquadrino, ma al
-telefono arrivava ogni volta il file originale, anche di diversi
-megabyte l'uno. Ora negli elenchi (viaggio, catalogo, Calendario, scelta
-del modello) arriva una miniatura di pochi kilobyte; l'originale si
-scarica solo quando tocchi la foto per ingrandirla. Lo stesso vale per
-le copertine caricate a mano, negli elenchi dei viaggi.
+Dentro il container l'app girava con i permessi massimi (utente root).
+Ora gira come utente `valigia`, che può scrivere solo nella cartella dei
+dati: se qualcuno trovasse una falla nell'app non potrebbe, per esempio,
+modificarne il codice.
 
-- Non c'è nulla da fare sulle foto già caricate: la miniatura viene
-  creata la prima volta che serve (quindi la PRIMA apertura di ogni
-  pagina dopo l'aggiornamento è ancora lenta, dalla seconda no).
-- Le foto in formato HEIC dell'iPhone, che fuori da Safari non si
-  vedevano, ora hanno un'anteprima su qualunque browser.
-- Le miniature stanno in `data/thumb-cache/`, non entrano nel backup
-  (si ricreano da sole) e la cartella si può cancellare quando vuoi.
+- Non c'è nulla da fare: al primo avvio il container assegna da solo la
+  cartella `data` al nuovo utente. Nel log compare la riga
+  `Utente: valigia (privilegi ridotti)`.
+- Anche i comandi lanciati a mano (`docker compose exec valigia flask …`)
+  lavorano come quell'utente.
+- Se la cartella dei dati non fosse scrivibile dal nuovo utente, l'app
+  parte comunque come prima e lo segnala nel log. Per forzare il vecchio
+  comportamento: `VALIGIA_RESTA_ROOT=1` nel file `.env`.
 
-Vedi `CONTEXT.md`, sezione 4.57, per i dettagli tecnici.
+Da questa versione GitHub prova anche l'immagine Docker vera (avvio,
+utente, backup, riavvio) a ogni modifica.
+
+Vedi `CONTEXT.md`, sezione 4.58, per i dettagli tecnici.

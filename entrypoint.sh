@@ -16,7 +16,16 @@
 # =============================================================================
 set -e
 
-echo "=========================================="
+# --- Privilegi ---------------------------------------------------------------
+# Al primo giro (da root) lo script qui sotto assegna la cartella dei
+# dati all'utente `valigia`, rinuncia ai privilegi e rilancia QUESTO
+# file: tutto ciò che segue gira quindi già senza privilegi. Il perché è
+# in scripts/drop_privileges.py.
+if [ -z "$VALIGIA_PRIVILEGI_GIA_GESTITI" ]; then
+    echo "=========================================="
+    exec python /app/scripts/drop_privileges.py "$0" "$@"
+fi
+
 echo " Valigia — avvio del container"
 echo " Ambiente: ${VALIGIA_ENV:-production}"
 echo "=========================================="

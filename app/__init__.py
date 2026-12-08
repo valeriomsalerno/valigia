@@ -19,6 +19,7 @@ from app.extensions import db, login_manager, csrf
 
 
 def create_app(config_name: str | None = None) -> Flask:
+    _never_touch_data_as_root()  # PRIMA di tutto: più sotto si leggono/creano già file nella cartella dati
     app = Flask(__name__)
 
     config_name = config_name or os.environ.get("VALIGIA_ENV", "production")
@@ -239,6 +240,36 @@ def _init_database_with_lock(app: Flask) -> None:
             _ensure_seed_data(app)
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)
+
+
+def _never_touch_data_as_root() -> None:
+    """
+    Nel container l'app gira come utente `valigia` (vedi
+    scripts/drop_privileges.py), ma un comando lanciato a mano —
+    `docker compose exec valigia flask backup`, come dice il README —
+    parte da root. Se toccasse il database da root, SQLite creerebbe i
+    suoi file di servizio (-wal, -shm) di proprietà di root, e l'app
+    vera non riuscirebbe più ad aprirli: sito giù per aver fatto un
+    backup. Quindi: se siamo root e la cartella dei dati appartiene a un
+    altro utente, si diventa quell'utente prima di fare qualunque cosa.
+    Fuori da Docker (nessuno è root) non fa nulla.
+    """
+    import os
+
+    if not hasattr(os, "getuid") or os.getuid() != 0:
+        return
+    from app.config import DATA_DIR
+
+    try:
+        owner = os.stat(DATA_DIR)
+        if owner.st_uid == 0:
+            return
+        os.setgroups([owner.st_gid])
+        os.setgid(owner.st_gid)
+        os.setuid(owner.st_uid)
+        os.environ["HOME"] = str(DATA_DIR)
+    except OSError:
+        pass  # non si riesce a cambiare utente: si prosegue com'era prima di questa versione
 
 
 def _configure_sqlite_for_concurrency(app: Flask) -> None:

@@ -30,6 +30,46 @@ jobs:
         env:
           VALIGIA_ENV: testing
 
+  docker:
+    # L'unica prova VERA di Dockerfile, entrypoint.sh e docker-compose.yml:
+    # gli altri due lavori non costruiscono mai l'immagine.
+    name: Immagine Docker (avvio, utente senza privilegi, backup)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example .env && mkdir data && echo "dati creati prima da root" | sudo tee data/vecchio-file-di-root.txt >/dev/null
+      - run: docker compose up -d --build
+      - name: Aspetta che l'app risponda
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS -o /dev/null http://127.0.0.1:4825/login; then exit 0; fi
+            sleep 3
+          done
+          docker compose logs; exit 1
+      - name: L'app gira senza privilegi e scrive nella cartella dati
+        run: |
+          docker compose logs
+          docker compose exec -T valigia python - < tests/manual_docker_checks/processi_senza_privilegi.py
+          # Può scrivere nei dati (anche in ciò che prima era di root), non nel codice.
+          docker compose exec -T --user valigia valigia sh -c 'test -w /app/data/vecchio-file-di-root.txt && ! test -w /app/wsgi.py && ! touch /app/prova 2>/dev/null'
+          sudo test -s data/valigia.db
+      - name: Il backup funziona da utente senza privilegi
+        run: |
+          # Lanciato come si fa a mano, cioè da root: l'app deve passare da
+          # sola all'utente dei dati (app/__init__.py::_never_touch_data_as_root),
+          # altrimenti lascerebbe file di root che poi l'app non può aprire.
+          docker compose exec -T valigia flask --app wsgi backup --conserva 14
+          sudo sh -c 'ls -ln data/backups/ data/'
+          test -z "$(sudo find data -user root)"
+      - name: Riavvio con i dati già esistenti
+        run: |
+          docker compose restart
+          for i in $(seq 1 40); do
+            if curl -fsS -o /dev/null http://127.0.0.1:4825/login; then exit 0; fi
+            sleep 3
+          done
+          docker compose logs; exit 1
+
   javascript:
     name: Stepper, token CSRF e coda offline (jsdom)
     runs-on: ubuntu-latest

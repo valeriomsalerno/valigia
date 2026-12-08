@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.21.0** (rilasciata 8 dicembre 2026). Changelog
+**Versione corrente: v3.22.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,39 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.58. Container senza privilegi di root (v3.22.0)
+
+**Perché.** L'app girava come root nel container. Ora gira come utente
+`valigia` (uid 10001, creato nel Dockerfile).
+
+**Come.** Il container PARTE ancora da root (nessun `USER` nel
+Dockerfile): la cartella dati è montata dall'host e contiene file creati
+da root nelle versioni precedenti. `entrypoint.sh` passa subito a
+`scripts/drop_privileges.py`, che (1) assegna la cartella dati a
+`valigia`, (2) prova davvero, in un processo figlio senza privilegi, a
+scriverci e ad aprire ogni file (database, `.secret_key`), (3) rinuncia
+ai privilegi e rilancia `entrypoint.sh` con
+`VALIGIA_PRIVILEGI_GIA_GESTITI=1`: backup automatico e gunicorn nascono
+già senza privilegi. Se il passo 2 fallisce si resta root con un avviso
+nel log: l'app non deve mai non partire per questo.
+
+**Comandi a mano.** `docker compose exec` entra da root. Per non
+lasciare nella cartella dati file di root che l'app non potrebbe più
+aprire (in particolare i `-wal`/`-shm` di SQLite), `create_app` chiama
+per prima cosa `_never_touch_data_as_root`: se si è root e la cartella
+dati è di un altro utente, si diventa quell'utente.
+
+**docker-compose.yml:** `security_opt: no-new-privileges:true`.
+
+**Verifica.** Lavoro `docker` in `.github/workflows/test.yml`: costruisce
+l'immagine con il vero docker-compose.yml su una cartella dati che
+contiene un file di root, e controlla utente di ogni processo
+(`tests/manual_docker_checks/processi_senza_privilegi.py`), scrittura,
+backup lanciato da root, riavvio. È una macchina Linux: su Docker
+Desktop per Mac i permessi delle cartelle montate sono gestiti in modo
+diverso (più permissivo), quindi lì il caso è più facile, non più
+difficile.
 
 ## 4.57. Miniature di foto e copertine (v3.21.0)
 
