@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.24.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.25.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,26 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.61. Navigazione: barra in basso sui telefoni (v3.25.0)
+
+Prima di una serie di modifiche alla navigazione, la versione verificata
+in produzione è stata marcata con l'etichetta git `stabile-3.24.0`
+(ritorno: `git checkout stabile-3.24.0 && docker compose up -d --build`;
+nessuna di queste modifiche tocca il database).
+
+`<nav class="bottom-nav">` in `base.html`, visibile sotto gli 860px (la
+stessa soglia del menu "a panino"), nascosta a chi non è entrato o deve
+ancora cambiare password. Voci: Home, Prossimo (solo se
+`nav_nearest_trip`), Viaggi, Spesa, Catalogo. `z-index` 50: sopra
+contenuto e barra in alto, sotto pannelli e finestre. Il contatore della
+spesa ora esiste due volte (`data-nav-shopping-badge`):
+`updateHeaderStats` in dashboard.js li aggiorna tutti
+(`querySelectorAll`). Piè di pagina e avvisi a comparsa sono rialzati
+dell'altezza della barra.
+
+**Non verificato a schermo** al momento del rilascio: l'aspetto è stato
+controllato dall'utente sul telefono, non in automatico.
 
 ## 4.60. Verifica in due passaggi (v3.24.0)
 

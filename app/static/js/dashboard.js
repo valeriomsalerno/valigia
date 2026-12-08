@@ -57,14 +57,17 @@ function updateHeaderStats(stats) {
   // quindi dopo pochi secondi mostravano un numero diverso da quello
   // con cui la pagina si era caricata.
   const setBadge = (selector, value) => {
-    const badge = document.querySelector(selector);
-    if (!badge || value === undefined || value === null) return;
-    if (value > 0) {
-      badge.textContent = value;
-      badge.style.display = "inline-flex";
-    } else {
-      badge.style.display = "none";
-    }
+    // Tutti, non il primo: il contatore della spesa compare sia nel menu
+    // in alto sia nella barra in basso dei telefoni (v3.25.0).
+    if (value === undefined || value === null) return;
+    document.querySelectorAll(selector).forEach((badge) => {
+      if (value > 0) {
+        badge.textContent = value;
+        badge.style.display = "inline-flex";
+      } else {
+        badge.style.display = "none";
+      }
+    });
   };
   setBadge("[data-nav-shopping-badge]", stats.spesa_totale);
   setBadge("[data-main-tab-shopping-badge]", stats.spesa_viaggio);
