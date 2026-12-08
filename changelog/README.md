@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.11.1.md](CHANGELOG-3.11.1.md)** — 13 settembre 2026. Icone Lab corrette, Safari e "Nome oggetto".
 - **[CHANGELOG-3.11.0.md](CHANGELOG-3.11.0.md)** — 13 settembre 2026. Icone "Lab", emoji, storico più compatto.
 - **[CHANGELOG-3.10.0.md](CHANGELOG-3.10.0.md)** — 13 settembre 2026. Foto non ritagliate, icona Lucide per oggetti senza foto.
 - **[CHANGELOG-3.9.2.md](CHANGELOG-3.9.2.md)** — 13 settembre 2026. Tre rifiniture sulla pagina di un oggetto.

@@ -10,17 +10,16 @@ Qui vive anche la "vista più approfondita" di un singolo oggetto, e il
 pulsante per (ri)importare il catalogo di base nel proprio catalogo.
 """
 
+import re
+
 from flask import Blueprint, render_template, redirect, url_for, flash, request
 from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models import Category, Item, TripItem, Trip, ItemVariant
-from app.forms import CategoryForm, ItemForm, ItemVariantForm
+from app.forms import CategoryForm, ItemForm, ItemVariantForm, HEX_COLOR_PATTERN
 from app.utils import sync_trip_items
-from app.importer import (
-    import_base_catalog_for_user, has_custom_base_catalog,
-    has_custom_base_catalog,
-)
+from app.importer import import_base_catalog_for_user, has_custom_base_catalog
 from app.access import admin_required
 
 catalog_bp = Blueprint("catalog", __name__, url_prefix="/catalogo", template_folder="../templates/catalog")
@@ -34,17 +33,28 @@ catalog_bp = Blueprint("catalog", __name__, url_prefix="/catalogo", template_fol
 def categories():
     form = CategoryForm()
     if form.validate_on_submit():
-        cat = Category(
-            owner_id=current_user.id,
-            name=form.name.data.strip(),
-            color=form.color.data.strip(),
-            icon=(form.icon.data or "shapes").strip(),
-            sort_order=Category.query.filter_by(owner_id=current_user.id).count(),
-        )
-        db.session.add(cat)
-        db.session.commit()
-        flash(f'Categoria "{cat.name}" creata.', "success")
-        return redirect(url_for("catalog.categories"))
+        name = form.name.data.strip()
+        if _category_name_taken(name):
+            # Senza questo controllo il vincolo di unicità del database
+            # (uq_category_owner_name) faceva finire l'utente sulla
+            # pagina "Qualcosa è andato storto" (bug reale).
+            flash(f'Hai già una categoria che si chiama "{name}".', "error")
+        else:
+            cat = Category(
+                owner_id=current_user.id,
+                name=name,
+                color=form.color.data.strip(),
+                icon=(form.icon.data or "shapes").strip(),
+                sort_order=Category.query.filter_by(owner_id=current_user.id).count(),
+            )
+            db.session.add(cat)
+            db.session.commit()
+            flash(f'Categoria "{cat.name}" creata.', "success")
+            return redirect(url_for("catalog.categories"))
+    elif form.is_submitted():
+        for errors in form.errors.values():
+            for e in errors:
+                flash(e, "error")
 
     all_categories = (
         Category.query.filter_by(owner_id=current_user.id)
@@ -57,12 +67,44 @@ def categories():
 @login_required
 def edit_category(category_id):
     cat = Category.query.filter_by(id=category_id, owner_id=current_user.id).first_or_404()
-    cat.name = request.form.get("name", cat.name).strip()
-    cat.color = request.form.get("color", cat.color).strip()
-    cat.icon = request.form.get("icon", cat.icon).strip() or cat.icon
+
+    # Questo modulo è scritto a mano nella tabella (non passa da
+    # CategoryForm), quindi le stesse regole vanno applicate qui: prima
+    # si poteva salvare una categoria senza nome, con un "colore"
+    # qualsiasi (finisce in uno style="..." in pagina) o con un nome già
+    # usato — quest'ultimo caso dava errore 500 (bug reali).
+    name = request.form.get("name", cat.name).strip()
+    color = request.form.get("color", cat.color).strip()
+    icon = request.form.get("icon", cat.icon).strip() or cat.icon
+
+    error = None
+    if not name:
+        error = "Il nome della categoria non può essere vuoto."
+    elif len(name) > 120:
+        error = "Il nome della categoria è troppo lungo (massimo 120 caratteri)."
+    elif _category_name_taken(name, except_id=cat.id):
+        error = f'Hai già una categoria che si chiama "{name}".'
+    elif not re.match(HEX_COLOR_PATTERN, color):
+        error = "Colore non valido: usa un esadecimale, es. #8C6D46."
+    elif len(icon) > 40:
+        error = "Il nome dell'icona è troppo lungo (massimo 40 caratteri)."
+
+    if error:
+        flash(error, "error")
+        return redirect(url_for("catalog.categories"))
+
+    cat.name, cat.color, cat.icon = name, color, icon
     db.session.commit()
     flash(f'Categoria "{cat.name}" aggiornata.', "success")
     return redirect(url_for("catalog.categories"))
+
+
+def _category_name_taken(name: str, except_id: int | None = None) -> bool:
+    """Vero se l'utente corrente ha già un'ALTRA categoria con questo nome."""
+    query = Category.query.filter_by(owner_id=current_user.id, name=name)
+    if except_id is not None:
+        query = query.filter(Category.id != except_id)
+    return query.first() is not None
 
 
 @catalog_bp.route("/categorie/<int:category_id>/elimina", methods=["POST"])
@@ -95,20 +137,15 @@ def _populate_item_choices(form: ItemForm) -> None:
 
 def _safe_internal_redirect_target(url):
     """
-    Restituisce `url` solo se punta a QUESTA stessa applicazione (stesso
-    host) — altrimenti None. Diverse viste in questo file tornano
-    "da dove si veniva" leggendo il Referer o un campo "ritorno": un
-    Referer è un header che il browser invia così com'è, quindi in
-    teoria contraffabile da un link costruito ad arte; non va mai
-    usato alla cieca in un redirect.
+    Restituisce `url` solo se punta a QUESTA stessa applicazione,
+    altrimenti None. Diverse viste in questo file tornano "da dove si
+    veniva" leggendo il Referer o un campo "ritorno": sono valori che
+    arrivano dal browser così come sono, quindi contraffabili da un link
+    costruito ad arte. La regola vera sta in app/access.py (condivisa
+    col login): qui resta solo il nome storico usato in questo file.
     """
-    if not url:
-        return None
-    from urllib.parse import urlparse
-    parsed = urlparse(url)
-    if parsed.netloc and parsed.netloc != request.host:
-        return None
-    return url
+    from app.access import safe_redirect_target
+    return safe_redirect_target(url)
 
 
 def _resolve_navigation_context(item=None):
@@ -138,7 +175,7 @@ def _resolve_navigation_context(item=None):
     from_trip = None
     trip_id_param = request.values.get("da_viaggio", type=int)
     if trip_id_param:
-        candidate = Trip.query.get(trip_id_param)
+        candidate = db.session.get(Trip, trip_id_param)
         if candidate is not None and candidate.is_accessible_by(current_user):
             from_trip = candidate
 
@@ -171,7 +208,15 @@ def items():
     query = Item.query.filter_by(owner_id=current_user.id)
     query = query.filter_by(archived=True) if show_archived else query.filter_by(archived=False)
 
-    all_items = query.join(Category).order_by(Category.sort_order, Item.sort_order, Item.name).all()
+    # Categoria e modelli di tutti gli oggetti caricati insieme (due
+    # query in tutto), invece di una query per riga mentre la tabella
+    # viene composta.
+    from sqlalchemy.orm import contains_eager, selectinload
+    all_items = (
+        query.join(Category)
+        .options(contains_eager(Item.category), selectinload(Item.variants))
+        .order_by(Category.sort_order, Item.sort_order, Item.name).all()
+    )
     all_categories = (
         Category.query.filter_by(owner_id=current_user.id)
         .order_by(Category.sort_order, Category.name).all()
@@ -460,6 +505,12 @@ def delete_item(item_id):
         )
         return redirect(url_for("catalog.item_detail", item_id=item.id))
 
+    # Cosa succede alle sue righe nei viaggi lo decide il modello (vedi
+    # models.py::_protect_frozen_history): eliminate nei viaggi ancora
+    # aperti, CONSERVATE con la loro istantanea nei viaggi conclusi —
+    # "svuotare" il catalogo non riscrive più lo storico dei viaggi fatti.
+    kept_in_history = sum(1 for ti in item.trip_items if ti.is_frozen)
+
     if item.has_photo:
         old = _existing_photo_path(f"item_{item.id}")
         if old:
@@ -470,9 +521,16 @@ def delete_item(item_id):
             if old:
                 old.unlink(missing_ok=True)
 
+    nome = item.name
     db.session.delete(item)
     db.session.commit()
-    flash(f'Oggetto "{item.name}" eliminato definitivamente.', "success")
+    if kept_in_history:
+        flash(
+            f'Oggetto "{nome}" eliminato dal catalogo. Resta visibile nello storico di '
+            f"{kept_in_history} viaggio/i conclusi.", "success",
+        )
+    else:
+        flash(f'Oggetto "{nome}" eliminato definitivamente.', "success")
     # Torna a dove si veniva — tipicamente la lista "Archiviati" da cui
     # si è appena eliminato l'oggetto — non sempre al catalogo attivo.
     return redirect(_safe_internal_redirect_target(request.referrer) or url_for("catalog.items"))
@@ -499,6 +557,34 @@ def _existing_photo_path(prefix: str):
     for f in _item_photos_dir().glob(f"{prefix}.*"):
         return f
     return None
+
+
+def _can_view_photos_of(owner_id: int) -> bool:
+    """
+    Chi può vedere le foto del catalogo di `owner_id`: lui stesso, e chi
+    condivide con lui almeno un viaggio (nella lista della spesa di un
+    viaggio condiviso compaiono gli oggetti di tutti i collaboratori,
+    foto comprese). Prima bastava essere loggati: cambiando il numero
+    nell'indirizzo si vedevano le foto di chiunque (bug reale).
+    """
+    if owner_id == current_user.id:
+        return True
+    from app.models import TripShare
+
+    mine = {t_id for (t_id,) in db.session.query(Trip.id).filter_by(owner_id=current_user.id)}
+    mine |= {t_id for (t_id,) in db.session.query(TripShare.trip_id).filter_by(user_id=current_user.id)}
+    theirs = {t_id for (t_id,) in db.session.query(Trip.id).filter_by(owner_id=owner_id)}
+    theirs |= {t_id for (t_id,) in db.session.query(TripShare.trip_id).filter_by(user_id=owner_id)}
+    return bool(mine & theirs)
+
+
+def _send_photo(path):
+    """Invia una foto lasciando che il browser la tenga in cache privata per un giorno (non cambia quasi mai, e prima veniva richiesta di nuovo ad ogni pagina)."""
+    from flask import send_file
+
+    response = send_file(path, max_age=86400)
+    response.headers["Cache-Control"] = "private, max-age=86400"
+    return response
 
 
 def _save_uploaded_photo(uploaded, prefix: str) -> bool:
@@ -562,13 +648,15 @@ def item_photo_file(item_id):
     collaboratore in un viaggio condiviso vede gli oggetti dell'altro
     nella stessa lista, quindi deve poter vedere anche le loro foto.
     """
-    from flask import send_file, abort
+    from flask import abort
 
     item = Item.query.get_or_404(item_id)
+    if not _can_view_photos_of(item.owner_id):
+        abort(404)  # 404 e non 403: non si rivela nemmeno che l'oggetto esiste
     path = _existing_photo_path(f"item_{item.id}")
     if path is None:
         abort(404)
-    return send_file(path)
+    return _send_photo(path)
 
 
 @catalog_bp.route("/oggetti/<int:item_id>/modelli/<int:variant_id>/foto/carica", methods=["POST"])
@@ -600,10 +688,12 @@ def remove_variant_photo(item_id, variant_id):
 @catalog_bp.route("/oggetti/<int:item_id>/modelli/<int:variant_id>/foto")
 @login_required
 def variant_photo_file(item_id, variant_id):
-    from flask import send_file, abort
+    from flask import abort
 
     variant = ItemVariant.query.filter_by(id=variant_id, item_id=item_id).first_or_404()
+    if not _can_view_photos_of(variant.item.owner_id):
+        abort(404)
     path = _existing_photo_path(f"variant_{variant.id}")
     if path is None:
         abort(404)
-    return send_file(path)
+    return _send_photo(path)

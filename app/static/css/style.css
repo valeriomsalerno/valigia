@@ -986,6 +986,17 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
   -moz-appearance: textfield;
   touch-action: manipulation;
 }
+/* Stepper in sola lettura (viaggio concluso, vedi Trip.frozen_at): il
+   numero resta ben leggibile — è lo storico che si viene a consultare —
+   mentre +/- quasi spariscono, per far capire che non si tocca. */
+.qty-stepper button:disabled { opacity: 0.22; cursor: default; }
+.qty-stepper button:disabled:hover { background: none; }
+.qty-stepper input:disabled {
+  opacity: 1;
+  color: var(--ink-900);
+  -webkit-text-fill-color: var(--ink-900);
+  cursor: default;
+}
 .qty-stepper input::-webkit-outer-spin-button,
 .qty-stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .qty-stepper .qty-label {

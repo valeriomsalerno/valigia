@@ -32,10 +32,11 @@
         </td>
         <td>
           <form method="post" action="{{ url_for('users.reset_password', user_id=u.id) }}"
-                onsubmit="return confirm('Reimpostare la password di {{ u.username }}?');"
+                onsubmit="return confirm({{ ('Reimpostare la password di ' ~ u.username ~ '?') | tojson | forceescape }});"
                 style="display:flex; gap:6px; align-items:center;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="text" name="new_password" placeholder="Nuova password" required
+            <input type="text" name="new_password" placeholder="Nuova password (min. {{ password_min_length }})" required
+                   minlength="{{ password_min_length }}" autocomplete="off"
                    style="border:1px solid var(--line); border-radius:8px; padding:6px 8px; width:130px;">
             <button type="submit" class="btn btn-ghost btn-sm" title="Reimposta password">
               <i data-lucide="key-round" class="icon"></i>

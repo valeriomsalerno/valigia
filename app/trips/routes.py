@@ -12,9 +12,15 @@ Permessi, in breve (vedi anche app/access.py e models.py):
     (nessuna relazione con l'essere proprietario del viaggio);
   - lista da mettere in valigia: personale, ogni collaboratore vede e
     modifica solo le proprie righe;
-  - lista della spesa: condivisa in lettura tra i collaboratori, con le
-    singole voci comunque modificabili solo da chi le ha inserite (puoi
-    però riassegnare l'acquisto a un altro collaboratore).
+  - lista della spesa: condivisa tra i collaboratori. La QUANTITÀ da
+    comprare e l'assegnazione le decide solo chi ha inserito la voce,
+    ma "Acquistato" può premerlo chiunque partecipi al viaggio, anche
+    sulle voci degli altri (decisione esplicita: in famiglia si compra
+    spesso per un'altra persona);
+  - viaggio CONCLUSO (Trip.frozen_at): la lista è congelata — quantità,
+    obiettivi, valigie e ordine non si modificano più, e il catalogo
+    può cambiare senza toccarla. Restano attive solo lista della spesa
+    e note. Spostare la data di ritorno a oggi o più avanti lo riapre.
 """
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request, abort, send_file, jsonify
@@ -27,7 +33,12 @@ from app.access import get_accessible_trip_or_403
 from app.utils import (
     sync_trip_items, ensure_default_trip_luggages, recompute_automatic_quantities,
     resync_trip_with_catalog, trip_stats, accessible_trips_query, fetch_trip_cover_image,
-    trip_shopping_summary, user_trip_luggages, luggage_display_labels,
+    trip_shopping_summary, user_trip_luggages, luggage_display_labels, shopping_badge_counts,
+)
+
+FROZEN_MESSAGE = (
+    "Questo viaggio è concluso: la lista è congelata e non si può più modificare. "
+    "Per riaprirla, sposta la data di ritorno a oggi o più avanti."
 )
 
 trips_bp = Blueprint("trips", __name__, url_prefix="/viaggi", template_folder="../templates/trips")
@@ -103,10 +114,20 @@ def workspace(trip_id):
     category_id = request.args.get("categoria", type=int)
     status_filter = request.args.get("stato", "")
 
-    query = (
-        TripItem.query.filter_by(trip_id=trip.id, user_id=current_user.id)
-        .join(Item)
-        .join(Category)
+    from types import SimpleNamespace
+    from sqlalchemy.orm import joinedload, selectinload
+    from app.models import TripItemQty, TripItemVariantQty
+
+    # Tutto ciò che il template legge per ogni riga viene caricato QUI,
+    # in poche query, invece che una alla volta mentre la pagina viene
+    # composta (erano centinaia di query per un viaggio di un centinaio
+    # di oggetti). Nessun JOIN "stretto" con Item: in un viaggio concluso
+    # una riga può non avere più il suo oggetto di catalogo.
+    query = TripItem.query.filter_by(trip_id=trip.id, user_id=current_user.id).options(
+        joinedload(TripItem.item).joinedload(Item.category),
+        joinedload(TripItem.item).selectinload(Item.variants),
+        selectinload(TripItem.quantities).joinedload(TripItemQty.trip_luggage).joinedload(TripLuggage.luggage),
+        selectinload(TripItem.variant_quantities).joinedload(TripItemVariantQty.item_variant),
     )
     # La ricerca testuale ("q") NON filtra più qui: è puramente client-side
     # (vedi initItemSearch/applyItemSearchFilter in dashboard.js), in tempo
@@ -115,10 +136,9 @@ def workspace(trip_id):
     # SOLO per precompilare il campo — serve a preservare il testo digitato
     # quando si passa da una pill di stato all'altra (quei link, invece,
     # restano una navigazione server-side vera e propria).
-    if category_id:
-        query = query.filter(Item.category_id == category_id)
-
     trip_items = query.all()
+    if category_id:
+        trip_items = [ti for ti in trip_items if ti.item is not None and ti.item.category_id == category_id]
     if status_filter:
         trip_items = [ti for ti in trip_items if ti.status == status_filter]
 
@@ -126,16 +146,39 @@ def workspace(trip_id):
         Category.query.filter_by(owner_id=current_user.id)
         .order_by(Category.sort_order, Category.name).all()
     )
-    grouped = []
-    for cat in categories:
-        cat_items = sorted(
-            [ti for ti in trip_items if ti.item.category_id == cat.id],
-            key=lambda ti: (ti.sort_order, ti.item.name.lower()),
-        )
-        if cat_items:
-            grouped.append({"category": cat, "trip_items": cat_items})
+
+    # Raggruppamento per categoria. Una riga "viva" sta sotto la sua
+    # categoria di catalogo; una riga che usa l'istantanea (viaggio
+    # concluso, o oggetto eliminato) sta sotto la categoria che aveva
+    # ALLORA — nome, colore e icona salvati sulla riga — anche se nel
+    # frattempo quella categoria è stata rinominata o non esiste più.
+    groups: dict = {}
+    for ti in trip_items:
+        if ti.uses_snapshot:
+            key = ("snap", ti.display_category_name)
+            if key not in groups:
+                groups[key] = {
+                    "category": SimpleNamespace(
+                        id=f"s{len(groups)}", name=ti.display_category_name,
+                        color=ti.display_category_color, icon=ti.display_category_icon,
+                    ),
+                    "order": (ti.snap_category_sort if ti.snap_category_sort is not None else 9999,
+                              ti.display_category_name.lower()),
+                    "trip_items": [],
+                }
+        else:
+            cat = ti.item.category
+            key = ("cat", cat.id)
+            if key not in groups:
+                groups[key] = {"category": cat, "order": (cat.sort_order, cat.name.lower()), "trip_items": []}
+        groups[key]["trip_items"].append(ti)
+
+    grouped = sorted(groups.values(), key=lambda g: g["order"])
+    for group in grouped:
+        group["trip_items"].sort(key=lambda ti: (ti.sort_order, ti.display_name.lower()))
 
     my_luggages = user_trip_luggages(trip, current_user)
+    shopping_summary = trip_shopping_summary(trip)
 
     return render_template(
         "trips/workspace.html",
@@ -149,7 +192,8 @@ def workspace(trip_id):
         search=search,
         category_id=category_id,
         status_filter=status_filter,
-        shopping_summary=trip_shopping_summary(trip),
+        shopping_summary=shopping_summary,
+        frozen=trip.is_frozen,
     )
 
 
@@ -176,7 +220,11 @@ def stats_live(trip_id):
     saperlo altrimenti (nessuna azione propria che lo faccia scattare).
     """
     trip = get_accessible_trip_or_403(trip_id)
-    return jsonify({"ok": True, "stats": trip_stats(trip, current_user)})
+    stats = trip_stats(trip, current_user)
+    stats.update(shopping_badge_counts(current_user, trip))
+    response = jsonify({"ok": True, "stats": stats})
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @trips_bp.route("/<int:trip_id>/modifica", methods=["GET", "POST"])
@@ -198,7 +246,19 @@ def edit(trip_id):
         trip.end_date = form.end_date.data
         trip.notes = (form.notes.data or "").strip()
         trip.cover_search_terms = (form.cover_search_terms.data or "").strip() or None
+
+        # Un viaggio concluso (congelato) il cui ritorno viene spostato a
+        # oggi o più avanti torna "vivo": la lista si può di nuovo
+        # modificare e si riallinea al catalogo alla prossima apertura.
+        # Le righe il cui oggetto è stato nel frattempo eliminato restano,
+        # mostrate con la loro istantanea. Se il viaggio è ancora nel
+        # passato resta congelato (cambiano solo meta/date/note).
+        reopened = trip.is_frozen and not trip.is_past
+        if reopened:
+            trip.frozen_at = None
         db.session.commit()
+        if reopened:
+            flash("Il viaggio non è più concluso: la lista è di nuovo modificabile.", "info")
 
         # Non tocca una copertina caricata a mano dall'utente: la ricerca
         # automatica riparte solo se la destinazione o i termini di
@@ -258,6 +318,17 @@ def refresh_cover(trip_id):
         image_url = None
 
     trip.cover_search_terms = search_terms
+    if image_url is None:
+        # Niente trovato (o Wikipedia non raggiungibile): la copertina
+        # attuale NON si tocca. Prima veniva comunque azzerata, e se era
+        # una foto caricata a mano il file veniva eliminato dal disco —
+        # bastava una ricerca a vuoto per perderla (bug reale).
+        db.session.commit()
+        return jsonify({
+            "ok": True, "found": False,
+            "image_url": trip.cover_image_url, "position": trip.cover_image_position,
+        })
+
     trip.cover_image_url = image_url
     trip.cover_image_is_upload = False
     trip.cover_image_position = "50% 50%"
@@ -266,7 +337,7 @@ def refresh_cover(trip_id):
 
     return jsonify({
         "ok": True,
-        "found": image_url is not None,
+        "found": True,
         "image_url": image_url,
         "position": trip.cover_image_position,
     })
@@ -374,6 +445,9 @@ def delete(trip_id):
 @login_required
 def recompute(trip_id):
     trip = get_accessible_trip_or_403(trip_id)
+    if trip.is_frozen:
+        flash(FROZEN_MESSAGE, "info")
+        return redirect(url_for("trips.workspace", trip_id=trip.id))
     updated = recompute_automatic_quantities(trip, current_user)
     sync_result = resync_trip_with_catalog(trip, current_user)
 
@@ -429,9 +503,15 @@ def remove_sharing(trip_id, share_id):
     _owner_required(trip)
 
     share = TripShare.query.filter_by(id=share_id, trip_id=trip.id).first_or_404()
+    # Si elimina SOLO l'accesso. La lista, le valigie e le voci "da
+    # comprare" di quella persona restano nel database (decisione
+    # esplicita): se il viaggio le viene ricondiviso ritrova tutto
+    # com'era. Nel frattempo sono invisibili a chi resta — vedi
+    # Trip.collaborator_ids() e i filtri in utils.py (lista della spesa,
+    # pallini, peso delle valigie condivise).
     db.session.delete(share)
     db.session.commit()
-    flash("Condivisione rimossa.", "success")
+    flash("Condivisione rimossa. La sua lista resta conservata: la ritrova se ricondividi il viaggio.", "success")
     return redirect(url_for("trips.manage_sharing", trip_id=trip.id))
 
 
@@ -444,8 +524,11 @@ def manage_luggage(trip_id):
     trip = get_accessible_trip_or_403(trip_id)
 
     if request.method == "POST":
+        if trip.is_frozen:
+            flash(FROZEN_MESSAGE, "error")
+            return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
         luggage_id = request.form.get("luggage_id", type=int)
-        luggage = Luggage.query.filter_by(id=luggage_id, owner_id=current_user.id).first_or_404()
+        luggage = Luggage.query.filter_by(id=luggage_id, owner_id=current_user.id, archived=False).first_or_404()
 
         already_active = any(
             tl.luggage_id == luggage_id and tl.user_id == current_user.id for tl in trip.trip_luggages
@@ -470,16 +553,18 @@ def manage_luggage(trip_id):
     my_active.sort(key=lambda tl: (LuggageType.sort_key(tl.luggage.tipologia), tl.sort_order))
     my_active_luggage_ids = {tl.luggage_id for tl in my_active}
     my_available_luggage = (
-        Luggage.query.filter_by(owner_id=current_user.id)
+        Luggage.query.filter_by(owner_id=current_user.id, archived=False)
         .order_by(Luggage.brand, Luggage.name).all()
     )
 
     # Valigie di ALTRI collaboratori condivise con me: mostrate qui in sola
     # lettura, per trasparenza (spiega perché nel workspace compaiono
     # steppers in più oltre alle proprie valigie).
+    still_in_trip = trip.collaborator_ids()
     shared_with_me = [
         tl for tl in trip.trip_luggages
-        if tl.luggage is not None and tl.user_id != current_user.id and current_user.id in tl.shared_with_user_ids()
+        if tl.luggage is not None and tl.user_id != current_user.id
+        and tl.user_id in still_in_trip and current_user.id in tl.shared_with_user_ids()
     ]
 
     other_collaborators = [u for u in trip.collaborators() if u.id != current_user.id]
@@ -488,6 +573,7 @@ def manage_luggage(trip_id):
         "trips/luggage.html", trip=trip, my_active=my_active,
         my_available_luggage=my_available_luggage, my_active_luggage_ids=my_active_luggage_ids,
         shared_with_me=shared_with_me, other_collaborators=other_collaborators,
+        frozen=trip.is_frozen,
     )
 
 
@@ -504,6 +590,9 @@ def share_trip_luggage(trip_id, trip_luggage_id):
     tl = TripLuggage.query.get_or_404(trip_luggage_id)
     if tl.trip_id != trip.id or tl.user_id != current_user.id:
         abort(403)
+    if trip.is_frozen:
+        flash(FROZEN_MESSAGE, "error")
+        return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
 
     from app.models import TripLuggageShare
 
@@ -526,6 +615,9 @@ def remove_trip_luggage(trip_id, trip_luggage_id):
     tl = TripLuggage.query.get_or_404(trip_luggage_id)
     if tl.trip_id != trip.id or tl.user_id != current_user.id:
         abort(403)
+    if trip.is_frozen:
+        flash(FROZEN_MESSAGE, "error")
+        return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
 
     my_count = sum(1 for x in trip.trip_luggages if x.user_id == current_user.id)
     if my_count <= 1:
@@ -544,12 +636,18 @@ def remove_trip_luggage(trip_id, trip_luggage_id):
 @trips_bp.route("/<int:trip_id>/spesa/<int:trip_item_id>/acquistato", methods=["POST"])
 @login_required
 def mark_purchased(trip_id, trip_item_id):
+    # Volutamente aperto a QUALUNQUE collaboratore attuale del viaggio,
+    # anche per le voci degli altri (vedi la nota sui permessi in cima a
+    # questo file e api/routes.py::mark_purchased, che è la strada usata
+    # dall'interfaccia; questa resta per i form senza JavaScript).
     trip = get_accessible_trip_or_403(trip_id)
     trip_item = TripItem.query.filter_by(id=trip_item_id, trip_id=trip.id).first_or_404()
+    if trip_item.user_id not in trip.collaborator_ids():
+        abort(403)
 
     trip_item.missing_qty = 0
     db.session.commit()
-    flash(f'"{trip_item.item.name}" tolto dalla lista della spesa.', "success")
+    flash(f'"{trip_item.display_name}" tolto dalla lista della spesa.', "success")
     return redirect(url_for("trips.workspace", trip_id=trip.id) + "#spesa")
 
 
@@ -564,30 +662,35 @@ def item_detail_panel(trip_id, trip_item_id):
     from app.utils import compute_auto_quantity
     from app.models import QuantityRule
 
+    # `item` può essere None: in un viaggio concluso la riga sopravvive
+    # all'eliminazione dell'oggetto dal catalogo (il template mostra
+    # allora solo l'istantanea, senza link al catalogo).
     item = trip_item.item
     auto_info = None
-    if item.quantity_rule == QuantityRule.FIXED:
-        auto_info = f"Quantità fissa: sempre {item.fixed_qty}."
-    elif item.quantity_rule == QuantityRule.PER_DAY:
-        suggerita = compute_auto_quantity(item, trip)
-        auto_info = (
-            f"Calcolata sui giorni di viaggio: {trip.days} giorni + "
-            f"{item.per_day_extra} di scorta = {suggerita}."
+    history = []
+    if item is not None and not trip.is_frozen:
+        if item.quantity_rule == QuantityRule.FIXED:
+            auto_info = f"Quantità fissa: sempre {item.fixed_qty}."
+        elif item.quantity_rule == QuantityRule.PER_DAY:
+            suggerita = compute_auto_quantity(item, trip)
+            auto_info = (
+                f"Calcolata sui giorni di viaggio: {trip.days} giorni + "
+                f"{item.per_day_extra} di scorta = {suggerita}."
+            )
+    if item is not None:
+        history = (
+            TripItem.query.filter(TripItem.item_id == item.id, TripItem.trip_id != trip.id, TripItem.user_id == current_user.id)
+            .join(Trip)
+            .order_by(Trip.start_date.desc())
+            .limit(5)
+            .all()
         )
-
-    history = (
-        TripItem.query.filter(TripItem.item_id == item.id, TripItem.trip_id != trip.id, TripItem.user_id == current_user.id)
-        .join(Trip)
-        .order_by(Trip.start_date.desc())
-        .limit(5)
-        .all()
-    )
     collaborators = [u for u in trip.collaborators() if u.id != current_user.id]
 
     return render_template(
         "trips/_item_detail_panel.html",
         trip_item=trip_item, item=item, trip=trip, auto_info=auto_info,
-        history=history, collaborators=collaborators,
+        history=history, collaborators=collaborators, frozen=trip.is_frozen,
     )
 
 
@@ -608,6 +711,9 @@ def reset_trip_item(trip_id, trip_item_id):
     trip_item = TripItem.query.filter_by(id=trip_item_id, trip_id=trip.id).first_or_404()
     if trip_item.user_id != current_user.id:
         abort(403)
+    if trip.is_frozen:
+        flash(FROZEN_MESSAGE, "error")
+        return redirect(url_for("trips.workspace", trip_id=trip.id))
 
     for q in list(trip_item.quantities):
         db.session.delete(q)
@@ -616,7 +722,7 @@ def reset_trip_item(trip_id, trip_item_id):
     trip_item.indossato_qty = 0
     db.session.commit()
 
-    flash(f'"{trip_item.item.name}" azzerato per questo viaggio (obiettivo e "da comprare" invariati).', "success")
+    flash(f'"{trip_item.display_name}" azzerato per questo viaggio (obiettivo e "da comprare" invariati).', "success")
     return redirect(url_for("trips.workspace", trip_id=trip.id))
 
 
@@ -625,6 +731,9 @@ def reset_trip_item(trip_id, trip_item_id):
 def reset_all_trip_items(trip_id):
     """Come reset_trip_item, ma per TUTTI gli oggetti del viaggio (solo i propri, non quelli di altri collaboratori)."""
     trip = get_accessible_trip_or_403(trip_id)
+    if trip.is_frozen:
+        flash(FROZEN_MESSAGE, "error")
+        return redirect(url_for("trips.edit", trip_id=trip.id))
     my_items = TripItem.query.filter_by(trip_id=trip.id, user_id=current_user.id).all()
 
     count = 0

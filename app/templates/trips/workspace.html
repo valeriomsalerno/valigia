@@ -111,6 +111,7 @@
   </button>
   <button type="button" class="main-tab" data-main-tab-btn="spesa" id="spesa">
     <i data-lucide="shopping-cart" class="icon"></i> Lista della spesa
+    {# Stesso conteggio che il JS riceve poi come stats.spesa_viaggio (vedi utils.shopping_badge_counts). #}
     {% set tot_spesa_count = shopping_summary | map(attribute='missing_items') | map('length') | sum %}
     <span class="badge-count" data-main-tab-shopping-badge {% if not tot_spesa_count %}style="display:none;"{% endif %}>{{ tot_spesa_count or '' }}</span>
   </button>
@@ -120,6 +121,20 @@
      Pannello Valigia
      ============================================================ -->
 <div class="main-tab-panel" data-main-tab-panel="valigia">
+
+  {% if frozen %}
+  {# Viaggio concluso: vedi models.py::Trip.frozen_at. Gli stepper di
+     quantità qui sotto sono disattivati; restano attivi solo il
+     carrello ("da comprare") e le note. #}
+  <div class="flash flash-info" style="margin-bottom:16px;">
+    <i data-lucide="snowflake" class="icon"></i>
+    <span>
+      <strong>Viaggio concluso: lista congelata.</strong>
+      Resta com'era alla fine del viaggio, anche se nel frattempo modifichi o elimini oggetti dal catalogo.
+      Per modificarla, <a href="{{ url_for('trips.edit', trip_id=trip.id) }}">sposta la data di ritorno</a> a oggi o più avanti.
+    </span>
+  </div>
+  {% endif %}
 
   <div class="toolbar">
     <div class="flex gap-sm" style="flex:1; flex-wrap:wrap;">
@@ -139,6 +154,7 @@
       <span class="switch-label">Nascondi non necessari</span>
     </label>
 
+    {% if not frozen %}
     <form method="post" action="{{ url_for('trips.recompute', trip_id=trip.id) }}"
           onsubmit="return confirm('Ricalcola le quantità automatiche, aggiunge gli oggetti nuovi del catalogo, rimuove quelli nel frattempo archiviati e riallinea l\'ordine a quello del catalogo. Continuare?');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -149,6 +165,7 @@
     <a href="{{ url_for('catalog.new_item') }}" class="btn btn-brass btn-sm">
       <i data-lucide="plus" class="icon"></i> Nuovo oggetto
     </a>
+    {% endif %}
   </div>
 
   <div class="status-pills mt-lg">
@@ -194,13 +211,16 @@
 
   {% for group in grouped %}
   <div class="category-section category-panel" data-category-panel="{{ group.category.id }}" style="--cat-color: {{ group.category.color }};">
-    <div class="item-list" {% if not status_filter %}data-reorderable{% endif %}>
+    <div class="item-list" {% if not status_filter and not frozen %}data-reorderable{% endif %}>
       {% for ti in group.trip_items %}
+      {# Nome, icona e categoria passano SEMPRE da ti.display_*: in un
+         viaggio concluso mostrano l'istantanea, e ti.item può non
+         esistere più (oggetto eliminato dal catalogo). #}
       <div class="item-row" data-status="{{ ti.status }}" data-overflow="{{ 'true' if ti.is_overflowing else 'false' }}"
            data-worn="{{ 'true' if ti.indossato_qty > 0 else 'false' }}"
-           data-trip-item-id="{{ ti.id }}" data-item-id="{{ ti.item.id }}" data-item-name="{{ ti.item.name }}">
+           data-trip-item-id="{{ ti.id }}" data-item-id="{{ ti.item_id or '' }}" data-item-name="{{ ti.display_name }}">
 
-        {% if not status_filter %}
+        {% if not status_filter and not frozen %}
         <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true">
           <i data-lucide="grip-vertical" class="icon"></i>
         </span>
@@ -208,16 +228,16 @@
 
         <div class="item-name-col">
           <div style="display:flex; align-items:center; gap:8px;">
-            {% if ti.item.has_photo %}
+            {% if ti.item and ti.item.has_photo %}
             <div class="item-photo-thumb">
-              <img src="{{ url_for('catalog.item_photo_file', item_id=ti.item.id) }}" alt="Foto di {{ ti.item.name }}" data-photo-zoom-trigger>
+              <img src="{{ url_for('catalog.item_photo_file', item_id=ti.item.id) }}" alt="Foto di {{ ti.display_name }}" loading="lazy" data-photo-zoom-trigger>
             </div>
-            {% elif ti.item.icon %}
+            {% elif ti.display_icon %}
             <div class="item-photo-thumb">
-              {{ item_icon_or_emoji(ti.item.icon) }}
+              {{ item_icon_or_emoji(ti.display_icon) }}
             </div>
             {% endif %}
-            <button type="button" class="item-name-btn">{{ ti.item.name }}</button>
+            <button type="button" class="item-name-btn">{{ ti.display_name }}</button>
           </div>
           <span class="item-status-label" data-status-label>{{ ti.status_label }}</span>
         </div>
@@ -225,15 +245,29 @@
         <div class="qty-groups">
           <div class="qty-stepper qty-stepper--target" data-trip-item-id="{{ ti.id }}" title="Obiettivo per questo viaggio">
             <span class="qty-label"><i data-lucide="target" class="icon" style="width:11px;height:11px;"></i></span>
-            <button type="button" data-step="-1" aria-label="Diminuisci">−</button>
-            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.target_qty if ti.target_qty is not none else '' }}" placeholder="—">
-            <button type="button" data-step="1" aria-label="Aumenta">+</button>
+            <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
+            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.target_qty if ti.target_qty is not none else '' }}" placeholder="—" {{ 'disabled' if frozen }}>
+            <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
           </div>
 
-          {% if ti.item.has_variants %}
+          {% if ti.has_variants and (frozen or not ti.item) %}
+          {# Modelli in sola lettura: il viaggio è concluso, oppure
+             l'oggetto non è più in catalogo e non c'è più niente tra
+             cui scegliere. Niente classe "variant-luggage": il JS non
+             deve aprire la finestra di scelta del modello. #}
+          {% for tl in my_luggages %}
+          <div class="qty-stepper qty-stepper--readonly"
+               title="{{ luggage_labels[tl.id] }}{% for v in ti.variant_summary() %}{{ ' — ' if loop.first else ', ' }}{{ v.quantity }}× {{ v.description }}{% endfor %}">
+            <span class="qty-label">{{ luggage_labels[tl.id] }}</span>
+            <button type="button" aria-label="Diminuisci" disabled>−</button>
+            <input type="number" value="{{ ti.qty_for_luggage(tl.id) }}" readonly disabled tabindex="-1">
+            <button type="button" aria-label="Aumenta" disabled>+</button>
+          </div>
+          {% endfor %}
+          {% elif ti.has_variants %}
           {% for tl in my_luggages %}
           <div class="qty-stepper qty-stepper--variant-luggage" data-trip-item-id="{{ ti.id }}" data-trip-luggage-id="{{ tl.id }}"
-               data-item-name="{{ ti.item.name }}"
+               data-item-name="{{ ti.display_name }}"
                data-luggage-name="{{ luggage_labels[tl.id] }}"
                data-variants='{{ ti.item.variants | map("get_variant_modal_data", ti, tl.id) | list | tojson }}'
                title="{{ luggage_labels[tl.id] }} — clic su + o − per scegliere il modello">
@@ -246,11 +280,11 @@
           {% else %}
           {% for tl in my_luggages %}
           <div class="qty-stepper {{ 'has-mismatch' if ti.has_luggage_mismatch(tl.id) }}" data-trip-item-id="{{ ti.id }}" data-trip-luggage-id="{{ tl.id }}"
-               title="{{ tl.luggage.display_name }}{{ (' — attenzione: ' ~ ti.item.name ~ ' ' ~ ti.item.mismatch_hint) if ti.has_luggage_mismatch(tl.id) else '' }}">
+               title="{{ tl.luggage.display_name }}{{ (' — attenzione: ' ~ ti.display_name ~ ' ' ~ ti.item.mismatch_hint) if ti.has_luggage_mismatch(tl.id) else '' }}">
             <span class="qty-label">{{ luggage_labels[tl.id] }}</span>
-            <button type="button" data-step="-1" aria-label="Diminuisci">−</button>
-            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.qty_for_luggage(tl.id) }}">
-            <button type="button" data-step="1" aria-label="Aumenta">+</button>
+            <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
+            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.qty_for_luggage(tl.id) }}" {{ 'disabled' if frozen }}>
+            <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
             {% if ti.has_luggage_mismatch(tl.id) %}<i data-lucide="alert-triangle" class="icon mismatch-flag"></i>{% endif %}
           </div>
           {% endfor %}
@@ -258,9 +292,9 @@
 
           <div class="qty-stepper qty-stepper--worn" data-trip-item-id="{{ ti.id }}" title="Quante unità le indossi direttamente (non vanno in valigia)">
             <span class="qty-label"><i data-lucide="user" class="icon" style="width:11px;height:11px;"></i></span>
-            <button type="button" data-step="-1" aria-label="Diminuisci">−</button>
-            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.indossato_qty }}">
-            <button type="button" data-step="1" aria-label="Aumenta">+</button>
+            <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
+            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.indossato_qty }}" {{ 'disabled' if frozen }}>
+            <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
           </div>
 
           <span class="qty-overflow-warning" title="La somma nelle valigie e indossato supera l'obiettivo impostato">

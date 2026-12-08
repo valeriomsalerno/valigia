@@ -181,7 +181,7 @@ def public_catalog():
         .join(Item.category)
         .order_by(Item.category_id, Item.sort_order, Item.name).all()
     )
-    luggages = Luggage.query.filter_by(owner_id=current_user.id).order_by(Luggage.name).all()
+    luggages = Luggage.query.filter_by(owner_id=current_user.id, archived=False).order_by(Luggage.name).all()
 
     return render_template(
         "settings/catalogo_pubblico.html",

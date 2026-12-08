@@ -31,6 +31,16 @@ def create_app(config_name: str | None = None) -> Flask:
     if os.environ.get("VALIGIA_DATABASE_URI_OVERRIDE"):
         app.config["SQLALCHEMY_DATABASE_URI"] = os.environ["VALIGIA_DATABASE_URI_OVERRIDE"]
 
+    # Mai partire con una chiave nota a chiunque (vedi config.py).
+    from app.config import resolve_secret_key, INSECURE_SECRET_KEYS
+    configured_key = os.environ.get("SECRET_KEY") or app.config.get("SECRET_KEY")
+    app.config["SECRET_KEY"] = resolve_secret_key(configured_key)
+    if config_name == "production" and (not configured_key or configured_key in INSECURE_SECRET_KEYS):
+        app.logger.warning(
+            "SECRET_KEY non impostata (o rimasta al valore di esempio): ne uso una generata "
+            "automaticamente e salvata in data/.secret_key. Per sceglierla tu, impostala nel file .env."
+        )
+
     # --- Inizializzazione estensioni ------------------------------------
     db.init_app(app)
     login_manager.init_app(app)
@@ -80,8 +90,14 @@ def create_app(config_name: str | None = None) -> Flask:
     def load_user(user_id):
         return db.session.get(User, int(user_id))
 
+    # --- Sessione scaduta / token CSRF rifiutato: risposte leggibili dal JS ---
+    _register_api_friendly_auth_errors(app)
+
     # --- Blocco globale: obbliga il cambio password prima di usare l'app ---
     _register_password_change_guard(app)
+
+    # --- Congela i viaggi conclusi PRIMA che una richiesta tocchi il catalogo ---
+    _register_freeze_guard(app)
 
     # --- Filtri e variabili disponibili in tutti i template ----------------
     _register_template_helpers(app)
@@ -174,6 +190,10 @@ self.addEventListener("fetch", (event) => {{
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // Le risposte JSON "vive" (token CSRF, statistiche aggiornate ogni
+  // pochi secondi, elenco pagine) non vanno MAI servite dalla cache:
+  // un token o un numero vecchi sono peggio di nessuna risposta.
+  if (url.pathname.startsWith("/api/") || url.pathname.endsWith("/stats-live")) return;
 
   event.respondWith(
     fetch(req)
@@ -243,6 +263,80 @@ def _configure_sqlite_for_concurrency(app: Flask) -> None:
             cursor.close()
 
 
+def _register_api_friendly_auth_errors(app: Flask) -> None:
+    """
+    Le chiamate fatte dal JavaScript (window.apiFetch) si aspettano
+    SEMPRE una risposta JSON. Due casi rispondevano invece con una
+    pagina HTML, che il JS poteva solo riportare come "Risposta del
+    server non valida" — senza dire cosa fare:
+
+      - token CSRF rifiutato (pagina aperta da prima di un nuovo
+        accesso, cookie di sessione cambiato): ora `csrf: true`, e
+        apiFetch ne chiede uno nuovo e ritenta da solo;
+      - sessione scaduta: ora 401 con `auth: true`, e la coda delle
+        modifiche offline (static/js/offline.js) sa di doverle
+        CONSERVARE finché l'utente non rientra, invece di buttarle.
+
+    Per le pagine normali (non /api/, non JSON) resta tutto com'è.
+    """
+    from flask import jsonify, redirect, request, url_for, flash
+    from flask_wtf.csrf import CSRFError
+
+    def _wants_json() -> bool:
+        return request.path.startswith("/api/") or request.is_json
+
+    @app.errorhandler(CSRFError)
+    def _csrf_error(error):
+        if _wants_json():
+            return jsonify({
+                "ok": False, "csrf": True,
+                "error": "Sessione da rinnovare: ricarica la pagina e riprova.",
+            }), 400
+        flash("La pagina era aperta da troppo tempo: riprova.", "error")
+        return redirect(request.referrer and _safe(request.referrer) or url_for("dashboard.index"))
+
+    def _safe(url):
+        from app.access import safe_redirect_target
+        return safe_redirect_target(url)
+
+    @login_manager.unauthorized_handler
+    def _unauthorized():
+        if _wants_json():
+            return jsonify({
+                "ok": False, "auth": True,
+                "error": "Sessione scaduta: accedi di nuovo.",
+            }), 401
+        flash(login_manager.login_message, login_manager.login_message_category)
+        next_url = request.full_path.rstrip("?") if request.method == "GET" else None
+        return redirect(url_for("auth.login", next=next_url))
+
+
+def _register_freeze_guard(app: Flask) -> None:
+    """
+    All'inizio di ogni richiesta, congela i viaggi la cui data di
+    ritorno è passata (vedi app/utils.py::freeze_due_trips e
+    models.py::Trip.frozen_at). Farlo QUI, prima di eseguire la route,
+    è ciò che rende affidabile l'istantanea: qualunque modifica al
+    catalogo (rinomina, eliminazione, spostamento di categoria) arriva
+    per forza tramite una richiesta, e a quel punto il viaggio concluso
+    ha già la sua copia. Una sola query leggera quando non c'è nulla da
+    fare; un errore qui non deve mai impedire di usare l'app.
+    """
+    from flask import request
+
+    @app.before_request
+    def _freeze_concluded_trips():
+        if request.endpoint in (None, "static", "service_worker", "offline_fallback"):
+            return None
+        try:
+            from app.utils import freeze_due_trips
+            freeze_due_trips()
+        except Exception:
+            db.session.rollback()
+            app.logger.exception("Congelamento dei viaggi conclusi non riuscito.")
+        return None
+
+
 def _register_password_change_guard(app: Flask) -> None:
     """
     Finché un utente non ha cambiato la password iniziale, ogni pagina
@@ -252,7 +346,7 @@ def _register_password_change_guard(app: Flask) -> None:
     from flask import redirect, url_for, request
     from flask_login import current_user
 
-    ALLOWED_ENDPOINTS = {"auth.change_password", "auth.logout", "static"}
+    ALLOWED_ENDPOINTS = {"auth.change_password", "auth.logout", "static", "api.csrf_token"}
 
     @app.before_request
     def _force_password_change():
@@ -356,6 +450,7 @@ def _register_template_helpers(app: Flask) -> None:
             "app_version": app.config.get("APP_VERSION", "?"),
             "oggi": date.today(),
             "anno_corrente": datetime.utcnow().year,
+            "password_min_length": app.config.get("PASSWORD_MIN_LENGTH", 8),
         }
 
     @app.context_processor
@@ -372,17 +467,16 @@ def _register_template_helpers(app: Flask) -> None:
         if not current_user.is_authenticated:
             return {}
 
-        from app.models import TripItem
-        from app.utils import accessible_trips_query
+        from app.utils import accessible_trips_query, shopping_badge_counts
 
         trips = accessible_trips_query(current_user).all()
-        trip_ids = [t.id for t in trips]
-        if not trip_ids:
+        if not trips:
             return {"nav_shopping_count": 0, "nav_nearest_trip": None}
 
-        count = TripItem.query.filter(
-            TripItem.trip_id.in_(trip_ids), TripItem.missing_qty > 0
-        ).count()
+        # Stessa identica regola usata dagli aggiornamenti via JS (vedi
+        # shopping_badge_counts): il pallino non deve cambiare numero da
+        # solo pochi secondi dopo il caricamento della pagina.
+        count = shopping_badge_counts(current_user)["spesa_totale"]
 
         # Il viaggio più vicino alla partenza (non ancora concluso), per
         # il collegamento diretto nel menu in alto.

@@ -55,7 +55,9 @@ def test_export_returns_valid_sqlite_file(app):
     client = app.test_client()
     _login_admin(client)
 
-    resp = client.post("/backup/esporta")
+    # "formato=db": il solo database (il backup completo è uno zip con
+    # anche foto e copertine — vedi tests/test_v3_12.py).
+    resp = client.post("/backup/esporta", data={"formato": "db"})
     assert resp.status_code == 200
     assert resp.headers["Content-Disposition"].startswith("attachment")
 
