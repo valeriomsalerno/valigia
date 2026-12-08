@@ -4,7 +4,8 @@
       "name": "Vestiti",
       "color": "#be38f3",
       "icon": "shirt",
-      "sort_order": 0
+      "sort_order": 0,
+      "is_clothing": true
     },
     {
       "name": "Bagno",

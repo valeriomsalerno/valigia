@@ -21,3 +21,8 @@ def _niente_rete_verso_wikipedia(monkeypatch):
 
     monkeypatch.setattr(utils, "_wiki_search_title", lambda query, lang: None)
     monkeypatch.setattr(utils, "_wiki_page_image", lambda title, lang: None)
+    # Stesso discorso per il Calendario: luoghi e previsioni arrivano da
+    # Open-Meteo. I test che li verificano li sostituiscono già con
+    # `unittest.mock.patch`, che ha la precedenza su questo.
+    monkeypatch.setattr(utils, "geocode_place", lambda query: [])
+    monkeypatch.setattr(utils, "fetch_weather_forecast", lambda latitude, longitude, target_date: None)

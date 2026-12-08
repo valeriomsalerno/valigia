@@ -2,7 +2,7 @@
  * verify_stepper_and_offline_queue.js
  * ====================================
  * Verifica (a mano, con Node + jsdom — vedi README.md in questa cartella)
- * la parte JavaScript delle correzioni della v3.12.0:
+ * la parte JavaScript delle correzioni della v3.19.0:
  *
  *   A. initRobustStepper (dashboard.js): tocchi rapidi = UN salvataggio
  *      con l'ultimo valore; mai due richieste in volo insieme; un

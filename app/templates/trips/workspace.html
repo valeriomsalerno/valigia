@@ -17,6 +17,9 @@
     <a href="{{ url_for('trips.manage_luggage', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
       <i data-lucide="briefcase" class="icon"></i> Valigie
     </a>
+    <a href="{{ url_for('trips.calendar', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
+      <i data-lucide="calendar" class="icon"></i> Calendario
+    </a>
     {% if is_owner %}
     <a href="{{ url_for('trips.manage_sharing', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
       <i data-lucide="users" class="icon"></i> Condividi
@@ -75,13 +78,16 @@
 
     <div class="bp-stat-row"><span>Oggetti totali</span><span class="n" data-stat="totale">{{ stats.totale }}</span></div>
     <div class="bp-stat-row is-green"><span>In valigia</span><span class="n" data-stat="conservati">{{ stats.conservati }}</span></div>
+    <div class="bp-stat-row is-blue"><span>Da indossare</span><span class="n" data-stat="da_indossare">{{ stats.da_indossare }}</span></div>
     <div class="bp-stat-row is-red"><span>Da comprare</span><span class="n" data-stat="da_comprare">{{ stats.da_comprare }}</span></div>
     <div class="bp-stat-row"><span>Da preparare</span><span class="n" data-stat="da_preparare">{{ stats.da_preparare }}</span></div>
 
     {% if stats.luggages %}
     <div class="bp-luggage-block">
       {% for lug in stats.luggages %}
-      <div class="bp-luggage-row" title="{{ lug.name }}{{ ' — valigia condivisa: il peso somma le cose di tutti' if lug.is_shared else '' }}">
+      <div class="bp-luggage-row" data-luggage-detail-trigger data-trip-luggage-id="{{ lug.trip_luggage_id }}"
+           role="button" tabindex="0"
+           title="{{ lug.name }}{{ ' — valigia condivisa: il peso somma le cose di tutti' if lug.is_shared else '' }} — clic per vedere cosa c'è dentro">
         <div class="bp-luggage-top">
           <span class="bp-luggage-type">
             {{ lug.tipologia_label }}
@@ -168,21 +174,31 @@
     {% endif %}
   </div>
 
-  <div class="status-pills mt-lg">
-    <a class="status-pill status-pill--tutti {{ 'is-active' if not status_filter }}"
-       href="{{ url_for('trips.workspace', trip_id=trip.id, q=search, stato='') }}">Tutti</a>
-    <a class="status-pill status-pill--verde {{ 'is-active' if status_filter == 'conservato' }}"
-       href="{{ url_for('trips.workspace', trip_id=trip.id, q=search, stato='conservato') }}">
-      <span class="dot dot--verde"></span> In valigia</a>
-    <a class="status-pill status-pill--rosso {{ 'is-active' if status_filter == 'da_comprare' }}"
-       href="{{ url_for('trips.workspace', trip_id=trip.id, q=search, stato='da_comprare') }}">
-      <span class="dot dot--rosso"></span> Da comprare</a>
-    <a class="status-pill status-pill--giallo {{ 'is-active' if status_filter == 'da_preparare' }}"
-       href="{{ url_for('trips.workspace', trip_id=trip.id, q=search, stato='da_preparare') }}">
-      <span class="dot dot--giallo"></span> Da preparare</a>
-    <a class="status-pill status-pill--grigio {{ 'is-active' if status_filter == 'non_necessario' }}"
-       href="{{ url_for('trips.workspace', trip_id=trip.id, q=search, stato='non_necessario') }}">
-      <span class="dot dot--grigio"></span> Non necessario</a>
+  <div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per stato</div>
+  <div class="status-pills" data-status-pills>
+    <button type="button" class="status-pill status-pill--tutti is-active" data-status-filter="">Tutti</button>
+    <button type="button" class="status-pill status-pill--verde" data-status-filter="conservato">
+      <span class="dot dot--verde"></span> In valigia</button>
+    <button type="button" class="status-pill status-pill--azzurro" data-status-filter="da_indossare">
+      <span class="dot dot--azzurro"></span> Da indossare</button>
+    <button type="button" class="status-pill status-pill--rosso" data-status-filter="da_comprare">
+      <span class="dot dot--rosso"></span> Da comprare</button>
+    <button type="button" class="status-pill status-pill--giallo" data-status-filter="da_preparare">
+      <span class="dot dot--giallo"></span> Da preparare</button>
+    <button type="button" class="status-pill status-pill--grigio" data-status-filter="non_necessario">
+      <span class="dot dot--grigio"></span> Non necessario</button>
+  </div>
+
+  <div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per valigia</div>
+  <div class="status-pills" data-luggage-type-pills>
+    <button type="button" class="status-pill status-pill--tutti is-active" data-luggage-type-filter="">
+      <i data-lucide="layers" class="icon" style="width:13px;height:13px;"></i> Tutte le valigie</button>
+    <button type="button" class="status-pill status-pill--tutti" data-luggage-type-filter="cabina">
+      <i data-lucide="{{ current_user.luggage_type_icon('cabina') }}" class="icon" style="width:13px;height:13px;"></i> Cabina</button>
+    <button type="button" class="status-pill status-pill--tutti" data-luggage-type-filter="stiva">
+      <i data-lucide="{{ current_user.luggage_type_icon('stiva') }}" class="icon" style="width:13px;height:13px;"></i> Stiva</button>
+    <button type="button" class="status-pill status-pill--tutti" data-luggage-type-filter="zaino">
+      <i data-lucide="{{ current_user.luggage_type_icon('zaino') }}" class="icon" style="width:13px;height:13px;"></i> Zaino</button>
   </div>
 
   {% if not grouped %}
@@ -195,6 +211,7 @@
 
   <!-- Sotto-schede per categoria: una sola visibile alla volta, per evitare
        di dover scorrere una lunga lista quando le categorie sono tante. -->
+  <div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>
   <div class="category-tabs" data-category-tabs>
     <button type="button" class="category-tab active" data-category-tab="all">
       <i data-lucide="layout-grid" class="icon"></i> Tutti
@@ -211,16 +228,17 @@
 
   {% for group in grouped %}
   <div class="category-section category-panel" data-category-panel="{{ group.category.id }}" style="--cat-color: {{ group.category.color }};">
-    <div class="item-list" {% if not status_filter and not frozen %}data-reorderable{% endif %}>
+    <div class="item-list" {% if not frozen %}data-reorderable{% endif %}>
       {% for ti in group.trip_items %}
       {# Nome, icona e categoria passano SEMPRE da ti.display_*: in un
          viaggio concluso mostrano l'istantanea, e ti.item può non
          esistere più (oggetto eliminato dal catalogo). #}
       <div class="item-row" data-status="{{ ti.status }}" data-overflow="{{ 'true' if ti.is_overflowing else 'false' }}"
            data-worn="{{ 'true' if ti.indossato_qty > 0 else 'false' }}"
+           data-luggage-types="{{ ti.packed_luggage_types | join(',') }}"
            data-trip-item-id="{{ ti.id }}" data-item-id="{{ ti.item_id or '' }}" data-item-name="{{ ti.display_name }}">
 
-        {% if not status_filter and not frozen %}
+        {% if not frozen %}
         <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true">
           <i data-lucide="grip-vertical" class="icon"></i>
         </span>

@@ -151,7 +151,7 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
         db.session.commit()  # non deve sollevare IntegrityError
         assert new_qty.id is not None
 
-        # --- v3.12.0: prima di toccare un database con dati ne è stata
+        # --- v3.19.0: prima di toccare un database con dati ne è stata
         # fatta una copia, ed è la copia dello schema VECCHIO (quello di
         # partenza: ha ancora la tabella trip_bags). -------------------------
         copies = list((Path(tmp_dir) / "backups").glob("valigia-*-prima-aggiornamento-schema-v0.db"))
@@ -161,7 +161,7 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
         assert saved.execute("SELECT quantity FROM trip_item_qty WHERE id = 1").fetchone()[0] == 5
         saved.close()
 
-        # --- v3.12.0: trip_items.item_id ora può essere vuoto (viaggi
+        # --- v3.19.0: trip_items.item_id ora può essere vuoto (viaggi
         # conclusi il cui oggetto è stato eliminato dal catalogo). ------------
         info = {r[1]: r for r in db.session.execute(db.text("PRAGMA table_info(trip_items)")).fetchall()}
         assert info["item_id"][3] == 0
@@ -409,14 +409,14 @@ def test_migration_v13_v14_fixes_variant_unique_constraint(monkeypatch):
         db.session.rollback()
 
 
-def test_migration_v22_makes_item_reference_optional_without_losing_rows(monkeypatch, tmp_path):
+def test_migration_v27_makes_item_reference_optional_without_losing_rows(monkeypatch, tmp_path):
     """
-    v3.12.0 (viaggi conclusi "congelati"): trip_items.item_id e
+    v3.19.0 (viaggi conclusi "congelati"): trip_items.item_id e
     trip_item_variant_qty.item_variant_id devono poter restare vuoti,
     perché in un viaggio concluso la riga sopravvive all'eliminazione
     dell'oggetto dal catalogo. In SQLite togliere un NOT NULL significa
     RICOSTRUIRE la tabella: qui si parte da un database com'era alla
-    v3.11.1 (schema 20, colonne ancora obbligatorie, con dati veri e una
+    v3.18.0 (schema 25, colonne ancora obbligatorie, con dati veri e una
     colonna residua di versioni passate) e si verifica che dopo
     l'aggiornamento ci siano tutte le righe, con gli stessi valori.
     """
@@ -457,8 +457,8 @@ def test_migration_v22_makes_item_reference_optional_without_losing_rows(monkeyp
         db.session.remove()
         db.engine.dispose()
 
-    # Riporta le due tabelle a com'erano prima della v3.12.0: riferimento
-    # obbligatorio, niente colonne "istantanea", schema dichiarato a 20.
+    # Riporta le due tabelle a com'erano prima della v3.19.0: riferimento
+    # obbligatorio, niente colonne "istantanea", schema dichiarato a 25.
     conn = sqlite3.connect(db_path)
     rows_before = conn.execute(
         "SELECT id, trip_id, item_id, user_id, target_qty, missing_qty, note, sort_order FROM trip_items ORDER BY id"
@@ -493,7 +493,7 @@ def test_migration_v22_makes_item_reference_optional_without_losing_rows(monkeyp
         DROP TABLE vq_tmp;
 
         ALTER TABLE trips DROP COLUMN frozen_at;
-        UPDATE schema_meta SET schema_version = 20;
+        UPDATE schema_meta SET schema_version = 25;
     """)
     conn.commit()
     conn.close()
@@ -501,7 +501,7 @@ def test_migration_v22_makes_item_reference_optional_without_losing_rows(monkeyp
     app = create_app("development")
 
     conn = sqlite3.connect(db_path)
-    assert conn.execute("SELECT schema_version FROM schema_meta").fetchone()[0] >= 22
+    assert conn.execute("SELECT schema_version FROM schema_meta").fetchone()[0] >= 27
     info = {r[1]: r for r in conn.execute("PRAGMA table_info(trip_items)").fetchall()}
     assert info["item_id"][3] == 0 and "snap_name" in info
     variant_info = {r[1]: r for r in conn.execute("PRAGMA table_info(trip_item_variant_qty)").fetchall()}
@@ -519,8 +519,8 @@ def test_migration_v22_makes_item_reference_optional_without_losing_rows(monkeyp
     ).fetchone()[0] == len(rows_before)
     conn.close()
 
-    # Copia di sicurezza presa PRIMA di ricostruire, dallo schema 20.
-    assert len(list((tmp_path / "backups").glob("valigia-*-prima-aggiornamento-schema-v20.db"))) == 1
+    # Copia di sicurezza presa PRIMA di ricostruire, dallo schema 25.
+    assert len(list((tmp_path / "backups").glob("valigia-*-prima-aggiornamento-schema-v25.db"))) == 1
 
     # E lo scopo di tutto: concluso il viaggio, eliminare oggetto e modello lascia la riga com'era.
     with app.app_context():

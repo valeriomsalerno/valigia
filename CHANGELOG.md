@@ -8,7 +8,7 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.12.0 — 8 dicembre 2026 — Viaggi conclusi congelati, lista della spesa affidabile, sicurezza, backup completo
+## v3.19.0 — 8 dicembre 2026 — Viaggi conclusi congelati, lista della spesa affidabile, sicurezza, backup completo
 
 Versione di revisione generale: nessuna schermata nuova, ma molte cose
 che non funzionavano come dovevano ora funzionano, e l'app è molto più
@@ -44,6 +44,10 @@ Dal giorno dopo il ritorno, la lista di un viaggio viene congelata:
 Un viaggio concluso è in sola lettura per quantità e valigie (restano
 attive lista della spesa e note). Per riaprirlo, sposta la data di
 ritorno a oggi o più avanti.
+
+Vale anche per il Calendario: in un viaggio concluso mostra cosa avevi
+assegnato a ciascun giorno, con i nomi di allora, e non si modifica più
+(i luoghi sì). Il dettaglio di una valigia mostra il contenuto di allora.
 
 ### Corretto: la lista della spesa
 
@@ -121,4 +125,4 @@ Con un centinaio di oggetti e 8 viaggi: la Home passa da circa 2.000
 interrogazioni al database a 76, l'elenco viaggi da 2.000 a 73, un
 viaggio da 480 a 27, ogni tocco su + / − da 350 a 25.
 
-Vedi `CONTEXT.md`, sezione 4.47, per i dettagli tecnici completi.
+Vedi `CONTEXT.md`, sezione 4.55, per i dettagli tecnici completi.

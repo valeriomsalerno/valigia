@@ -1,7 +1,7 @@
 """
-tests/test_v3_12.py
+tests/test_v3_19.py
 ====================
-Un test per ciascuna correzione della v3.12.0 (vedi CHANGELOG.md). Ogni
+Un test per ciascuna correzione della v3.19.0 (vedi CHANGELOG.md). Ogni
 test riproduce il difetto così com'era stato osservato e verifica il
 comportamento nuovo: se uno di questi torna a fallire, è tornato il bug
 descritto nel suo nome.
@@ -907,3 +907,95 @@ def test_il_numero_di_query_non_cresce_con_il_numero_di_oggetti(app):
     assert polling < 40, polling
     assert home < 140, home
     assert elenco < 140, elenco
+
+
+# ---------------------------------------------------------------------------
+# 8. Calendario e dettaglio valigia (funzioni delle versioni 3.12–3.18)
+# ---------------------------------------------------------------------------
+def test_il_calendario_di_un_viaggio_concluso_resta_leggibile_e_non_si_modifica(app):
+    """Eliminando un modello dopo il rientro, dal calendario spariva ciò che si era indossato quel giorno."""
+    from app.models import TripItemDayAssignment
+
+    client = app.test_client()
+    _login_admin(client)
+    with app.app_context():
+        admin = User.query.first()
+        trip = _make_trip(admin)
+        camicie = _new_item(admin, "Camicie")
+        variant = ItemVariant(item_id=camicie.id, description="Lino bianca", owned_qty=2)
+        db.session.add(variant)
+        giacca = _new_item(admin, "Giacca a vento")
+        db.session.commit()
+        sync_trip_items(trip, admin)
+        tl = _first_luggage(trip, admin)
+        ti_camicie, ti_giacca = _trip_item(trip, camicie), _trip_item(trip, giacca)
+        db.session.add(TripItemVariantQty(
+            trip_item_id=ti_camicie.id, item_variant_id=variant.id, trip_luggage_id=tl.id, quantity=1,
+        ))
+        _set_qty(ti_giacca, tl, 1)
+        _conclude(trip)  # le date si spostano nel passato: le assegnazioni vanno create sui giorni NUOVI
+        trip.frozen_at = None
+        db.session.commit()
+        giorno = trip.start_date
+        db.session.add_all([
+            TripItemDayAssignment(trip_item_id=ti_camicie.id, item_variant_id=variant.id, day=giorno),
+            TripItemDayAssignment(trip_item_id=ti_giacca.id, item_variant_id=None, day=giorno),
+        ])
+        db.session.commit()
+        assert freeze_due_trips() == 1
+        ids = (trip.id, camicie.id, variant.id, giacca.id, ti_giacca.id, tl.id)
+    trip_id, camicie_id, variant_id, giacca_id, ti_giacca_id, tl_id = ids
+
+    # Dopo il rientro: il modello viene eliminato e la giacca rinominata, poi eliminata.
+    client.post(f"/catalogo/oggetti/{camicie_id}/modelli/{variant_id}/elimina", follow_redirects=True)
+    with app.app_context():
+        giacca = db.session.get(Item, giacca_id)
+        giacca.name, giacca.archived = "Giacca nuova", True
+        db.session.commit()
+    client.post(f"/catalogo/oggetti/{giacca_id}/elimina", follow_redirects=True)
+
+    html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    assert "Camicie — Lino bianca" in html
+    assert "Giacca a vento" in html and "Giacca nuova" not in html
+    assert "non si può più modificare" in html
+    assert "calendar_unassign" not in html and "/calendario/rimuovi" not in html
+
+    # Né aggiungere né togliere.
+    resp = client.post(f"/viaggi/{trip_id}/calendario/rimuovi", data={
+        "trip_item_id": ti_giacca_id, "day": giorno.isoformat(),
+    }, follow_redirects=True)
+    assert "congelata" in resp.data.decode("utf-8")
+    with app.app_context():
+        assert TripItemDayAssignment.query.count() == 2
+
+    # Il dettaglio della valigia mostra ancora il contenuto di allora.
+    dettaglio = client.get(f"/viaggi/{trip_id}/valigia/{tl_id}/dettaglio")
+    assert dettaglio.status_code == 200
+    testo = dettaglio.data.decode("utf-8")
+    assert "Giacca a vento" in testo and "Lino bianca" in testo
+
+
+def test_il_dettaglio_di_una_valigia_condivisa_non_mostra_le_cose_di_un_ex_collaboratore(app):
+    from app.models import TripLuggageShare
+
+    client = app.test_client()
+    _login_admin(client)
+    with app.app_context():
+        admin = User.query.first()
+        ospite = db.session.get(User, _make_user("ospite"))
+        trip = _make_trip(admin)
+        share = TripShare(trip_id=trip.id, user_id=ospite.id)
+        db.session.add(share)
+        db.session.commit()
+        tl = _first_luggage(trip, admin)
+        db.session.add(TripLuggageShare(trip_luggage_id=tl.id, shared_with_user_id=ospite.id))
+        db.session.commit()
+        suo = _new_item(ospite, "Phon dell'ospite", weight=400)
+        sync_trip_items(trip, ospite)
+        _set_qty(_trip_item(trip, suo), tl, 1)
+        trip_id, tl_id, share_id = trip.id, tl.id, share.id
+
+    url = f"/viaggi/{trip_id}/valigia/{tl_id}/dettaglio"
+    assert "Phon dell" in client.get(url).data.decode("utf-8")
+    client.post(f"/viaggi/{trip_id}/condividi/{share_id}/rimuovi", follow_redirects=True)
+    assert "Phon dell" not in client.get(url).data.decode("utf-8")

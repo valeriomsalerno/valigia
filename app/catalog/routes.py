@@ -45,6 +45,7 @@ def categories():
                 name=name,
                 color=form.color.data.strip(),
                 icon=(form.icon.data or "shapes").strip(),
+                is_clothing=form.is_clothing.data,
                 sort_order=Category.query.filter_by(owner_id=current_user.id).count(),
             )
             db.session.add(cat)
@@ -94,6 +95,8 @@ def edit_category(category_id):
         return redirect(url_for("catalog.categories"))
 
     cat.name, cat.color, cat.icon = name, color, icon
+    # Checkbox: assente nel corpo della richiesta se deselezionata (comportamento standard dei browser per le checkbox).
+    cat.is_clothing = request.form.get("is_clothing") == "on"
     db.session.commit()
     flash(f'Categoria "{cat.name}" aggiornata.', "success")
     return redirect(url_for("catalog.categories"))

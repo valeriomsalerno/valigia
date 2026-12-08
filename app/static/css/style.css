@@ -51,6 +51,8 @@
 
   --grey: #8B909A;
   --grey-bg: #EEEEEC;
+  --blue: #3E7CB8;
+  --blue-bg: #E4EFF9;
   --grey-line: #D8D8D4;
 
   --font-display: "Fraunces", Georgia, serif;
@@ -610,6 +612,7 @@ select:focus-visible, textarea:focus-visible {
 .bp-stat-row .n { font-weight: 700; font-variant-numeric: tabular-nums; }
 .bp-stat-row.is-red .n { color: #E9998B; }
 .bp-stat-row.is-green .n { color: #92D6AA; }
+.bp-stat-row.is-blue .n { color: #8EC1EB; }
 
 /* Riepilogo per valigia: una piccola "card" per bagaglio invece di righe
    di testo lungo che vanno a capo in modo scomposto (bug reale
@@ -626,7 +629,111 @@ select:focus-visible, textarea:focus-visible {
   background: rgba(255,255,255,0.05);
   border-radius: 10px;
   padding: 8px 10px;
+  cursor: pointer;
+  transition: background 0.15s ease;
 }
+.bp-luggage-row:hover, .bp-luggage-row:focus-visible { background: rgba(255,255,255,0.12); }
+
+.calendar-day-item { padding: 6px 0; border-bottom: 1px solid var(--line); }
+.calendar-day-item:last-child { border-bottom: none; }
+
+.calendar-section-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 700; color: var(--ink-500);
+  text-transform: uppercase; letter-spacing: 0.04em;
+  margin-bottom: 10px;
+}
+.calendar-section-label .icon { color: var(--brass-600); width: 13px; height: 13px; }
+
+.calendar-day-weather {
+  margin-top: 18px; padding: 16px; border-radius: var(--radius-md, 10px);
+  background: var(--brass-100);
+}
+.calendar-weather-summary { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13.5px; font-weight: 600; }
+.calendar-weather-summary span { display: inline-flex; align-items: center; gap: 5px; }
+.calendar-weather-summary .icon { width: 15px; height: 15px; color: var(--brass-600); }
+
+.calendar-weather-hourly summary {
+  cursor: pointer; font-size: 12.5px; color: var(--ink-500); font-weight: 600;
+  list-style: none;
+}
+.calendar-weather-hourly summary::-webkit-details-marker { display: none; }
+.calendar-weather-hourly summary::before { content: "▸ "; }
+.calendar-weather-hourly[open] summary::before { content: "▾ "; }
+.calendar-weather-hours {
+  display: flex; gap: 10px; overflow-x: auto; padding: 10px 2px 4px;
+  -webkit-overflow-scrolling: touch;
+}
+.calendar-weather-hour {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  flex-shrink: 0; min-width: 52px; font-size: 11.5px; color: var(--ink-500);
+  padding: 8px 6px; border-radius: 8px;
+  background: var(--paper);
+  background: color-mix(in srgb, var(--brass-600) calc(var(--rain-opacity, 0.35) * 32%), var(--paper));
+}
+.calendar-weather-hour .hour { font-weight: 700; color: var(--ink-700); }
+.calendar-weather-hour .feels { font-weight: 700; font-size: 13px; color: var(--ink-900); }
+.calendar-weather-hour .rain, .calendar-weather-hour .uv { display: flex; align-items: center; gap: 2px; }
+.calendar-weather-hour .icon { width: 12px; height: 12px; }
+
+.calendar-location-search .calendar-location-results {
+  margin-top: 6px; display: flex; flex-direction: column; gap: 4px;
+}
+.calendar-location-result {
+  text-align: left; background: transparent; border: 1px solid var(--line);
+  border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+}
+.calendar-location-result:hover { background: var(--brass-100); border-color: var(--brass-600); }
+
+.calendar-location-block { padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.calendar-location-block .drag-handle { cursor: grab; margin-right: 4px; }
+.calendar-location-name { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.calendar-location-name .icon { flex-shrink: 0; }
+/* Il pulsante per togliere un LUOGO ha icona e testo diversi da quello
+   per togliere un OGGETTO da un giorno (una semplice "x") — bug reale
+   segnalato: "le x per eliminare gli oggetti e quelle per eliminare
+   le città devono essere diverse perché altrimenti si confondono". */
+.calendar-remove-location-btn { color: var(--red); gap: 4px; }
+.calendar-remove-location-btn .icon { width: 14px; height: 14px; }
+.calendar-location-search { margin-top: 4px; }
+
+.calendar-other-objects { margin-top: 20px; margin-bottom: 10px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.calendar-other-objects summary {
+  cursor: pointer; font-size: 12.5px; color: var(--ink-500); font-weight: 600;
+  list-style: none; margin-bottom: 10px;
+}
+.calendar-other-objects summary::-webkit-details-marker { display: none; }
+.calendar-other-objects summary::before { content: "▸ "; }
+.calendar-other-objects[open] summary::before { content: "▾ "; }
+
+.calendar-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.calendar-option-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.calendar-option-card:hover { background: var(--brass-100); border-color: var(--brass-600); }
+.calendar-option-card input[type="checkbox"] { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--brass-600); }
+.calendar-option-card .calendar-option-text {
+  display: flex; flex-direction: column; min-width: 0; flex: 1;
+  /* Il testo va SEMPRE per intero (bug reale segnalato: veniva
+     tagliato) — su una card stretta va a capo, non si tronca mai con
+     "...": un nome di oggetto o di modello incompleto è peggio di una
+     card un po' più alta. */
+  white-space: normal;
+  word-break: break-word;
+}
+.calendar-option-card .calendar-option-text small { color: var(--ink-500); font-size: 11.5px; }
 .bp-luggage-top {
   display: flex;
   justify-content: space-between;
@@ -804,11 +911,13 @@ select:focus-visible, textarea:focus-visible {
 .status-pill--rosso  { background: var(--red-bg); color: var(--red); }
 .status-pill--giallo { background: var(--amber-bg); color: var(--amber); }
 .status-pill--grigio { background: var(--grey-bg); color: var(--grey); }
+.status-pill--azzurro { background: var(--blue-bg); color: var(--blue); }
 .status-pill--tutti  { background: var(--navy-100); color: var(--navy-800); }
 .status-pill .dot--verde { background: var(--green); }
 .status-pill .dot--rosso { background: var(--red); }
 .status-pill .dot--giallo { background: var(--amber); }
 .status-pill .dot--grigio { background: var(--grey); }
+.status-pill .dot--azzurro { background: var(--blue); }
 
 /* -------------------------------------------------------------------------
    Sezioni per categoria — "etichetta da bagaglio"
@@ -874,13 +983,14 @@ select:focus-visible, textarea:focus-visible {
 .item-row:last-child { border-bottom: none; }
 
 .item-row[data-status="conservato"]      { background: linear-gradient(90deg, color-mix(in srgb, var(--green) 38%, var(--paper)) 0%, color-mix(in srgb, var(--green) 38%, var(--paper)) 22%, var(--paper) 340px); }
+.item-row[data-status="da_indossare"]    { background: linear-gradient(90deg, color-mix(in srgb, var(--blue) 38%, var(--paper)) 0%, color-mix(in srgb, var(--blue) 38%, var(--paper)) 22%, var(--paper) 340px); }
 .item-row[data-status="da_comprare"]     { background: linear-gradient(90deg, color-mix(in srgb, var(--red) 38%, var(--paper)) 0%, color-mix(in srgb, var(--red) 38%, var(--paper)) 22%, var(--paper) 340px); }
 .item-row[data-status="da_preparare"]    { background: linear-gradient(90deg, color-mix(in srgb, var(--amber) 38%, var(--paper)) 0%, color-mix(in srgb, var(--amber) 38%, var(--paper)) 22%, var(--paper) 340px); }
 .item-row[data-status="non_necessario"]  { background: linear-gradient(90deg, color-mix(in srgb, var(--ink-300) 38%, var(--paper)) 0%, color-mix(in srgb, var(--ink-300) 38%, var(--paper)) 22%, var(--paper) 340px); }
-.item-row.is-hidden-completed { display: none; }
-.item-row.is-hidden-by-search,
+.item-row.is-filtered-out { display: none; }
 .shopping-row.is-hidden-by-search,
 .category-section.is-hidden-by-search { display: none; }
+.category-panel.is-hidden-by-filters { display: none; }
 
 /* Riordino trascinabile (Pointer Events) */
 .drag-handle {
@@ -1559,6 +1669,7 @@ body[data-viewing-all-categories="true"] .category-panel-heading { display: flex
    ------------------------------------------------------------------------- */
 .stack-sm > * + * { margin-top: 8px; }
 .stack-md > * + * { margin-top: 16px; }
+.stack-lg > * + * { margin-top: 24px; }
 .text-muted { color: var(--ink-500); }
 .text-sm { font-size: 12.5px; }
 .mt-lg { margin-top: 26px; }

@@ -81,6 +81,7 @@ class CategoryForm(FlaskForm):
         DataRequired(), Regexp(HEX_COLOR_PATTERN, message="Colore non valido: usa un esadecimale, es. #8C6D46."),
     ])
     icon = StringField("Icona", validators=[Optional(), Length(max=40)])
+    is_clothing = BooleanField("Vestiti (mostrati di default nel Calendario)")
     submit = SubmitField("Salva categoria")
 
 

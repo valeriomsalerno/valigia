@@ -22,7 +22,7 @@
 <div class="stack-sm" style="margin-bottom:20px;">
   <div class="flex-between">
     <span class="text-sm text-muted">Stato in questo viaggio</span>
-    <span class="status-pill status-pill--{{ 'verde' if trip_item.status == 'conservato' else ('rosso' if trip_item.status == 'da_comprare' else ('giallo' if trip_item.status == 'da_preparare' else 'grigio')) }}">
+    <span class="status-pill status-pill--{{ trip_item.status | status_color }}">
       {{ trip_item.status_label }}
     </span>
   </div>
