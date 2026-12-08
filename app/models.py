@@ -516,6 +516,18 @@ class Trip(db.Model):
     # trovata automaticamente su Wikipedia.
     cover_image_is_upload = db.Column(db.Boolean, default=False, nullable=False)
 
+    @property
+    def cover_thumb_url(self) -> str | None:
+        """
+        La copertina in versione ridotta, per gli elenchi di viaggi (in
+        un riquadro di 96 pixel arrivava il file intero caricato dal
+        telefono). Solo per le copertine caricate: quelle trovate su
+        Wikipedia sono indirizzi esterni, già di dimensione ragionevole.
+        """
+        if self.cover_image_url and self.cover_image_is_upload:
+            return f"{self.cover_image_url}?mini=1"
+        return self.cover_image_url
+
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     # Impostato quando il viaggio è CONCLUSO (data di ritorno passata):

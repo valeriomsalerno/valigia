@@ -40,6 +40,8 @@ node tests/manual_js_checks/verify_stepper_and_offline_queue.js
   da `initRobustStepper`; il markup della lista della spesa vive solo in
   `trips/_shopping_panel.html`; i pallini restano sempre nel DOM
   (nascosti con `style`).
+- **Foto nei template**: `src` con `mini=1` (miniatura, vedi
+  `app/thumbnails.py`) e l'originale in `data-full-src` per lo zoom.
 - **Redirect**: una destinazione che arriva dal browser (`next`,
   `ritorno`, Referer) passa da `app.access.safe_redirect_target`.
 - **Jinja**: non chiamare `items`, `keys` o `values` le chiavi di un

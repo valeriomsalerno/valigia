@@ -415,7 +415,13 @@ def cover_image_file(trip_id):
     matches = list(d.glob(f"trip_{trip.id}.*"))
     if not matches:
         abort(404)
-    return send_file(matches[0])
+    path = matches[0]
+    # ?mini=1: versione ridotta per gli elenchi di viaggi (vedi
+    # Trip.cover_thumb_url e app/thumbnails.py).
+    if request.args.get("mini"):
+        from app.thumbnails import thumbnail_for, COVER_THUMB_PX
+        path = thumbnail_for(path, COVER_THUMB_PX) or path
+    return send_file(path)
 
 
 @trips_bp.route("/<int:trip_id>/copertina/posizione", methods=["POST"])

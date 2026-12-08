@@ -37,7 +37,7 @@
     <div>
       {% for trip, stats in upcoming_with_stats %}
       <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="trip-card-row">
-        <div class="trip-card-thumb" {% if trip.cover_image_url %}style="background-image:url('{{ trip.cover_image_url }}'); background-position: {{ trip.cover_image_position }};"{% endif %}>
+        <div class="trip-card-thumb" {% if trip.cover_image_url %}style="background-image:url('{{ trip.cover_thumb_url }}'); background-position: {{ trip.cover_image_position }};"{% endif %}>
           {% if not trip.cover_image_url %}<i data-lucide="image" class="icon" style="width:22px;height:22px; opacity:0.4;"></i>{% endif %}
         </div>
         <div class="trip-card-info">
@@ -124,7 +124,7 @@
     <div>
       {% for trip, stats in past_with_stats %}
       <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="trip-card-row">
-        <div class="trip-card-thumb" {% if trip.cover_image_url %}style="background-image:url('{{ trip.cover_image_url }}'); background-position: {{ trip.cover_image_position }}; opacity:0.75;"{% endif %}>
+        <div class="trip-card-thumb" {% if trip.cover_image_url %}style="background-image:url('{{ trip.cover_thumb_url }}'); background-position: {{ trip.cover_image_position }}; opacity:0.75;"{% endif %}>
           {% if not trip.cover_image_url %}<i data-lucide="image" class="icon" style="width:22px;height:22px; opacity:0.4;"></i>{% endif %}
         </div>
         <div class="trip-card-info">

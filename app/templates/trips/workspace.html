@@ -248,7 +248,7 @@
           <div style="display:flex; align-items:center; gap:8px;">
             {% if ti.item and ti.item.has_photo %}
             <div class="item-photo-thumb">
-              <img src="{{ url_for('catalog.item_photo_file', item_id=ti.item.id) }}" alt="Foto di {{ ti.display_name }}" loading="lazy" data-photo-zoom-trigger>
+              <img src="{{ url_for('catalog.item_photo_file', item_id=ti.item.id, mini=1) }}" data-full-src="{{ url_for('catalog.item_photo_file', item_id=ti.item.id) }}" alt="Foto di {{ ti.display_name }}" loading="lazy" data-photo-zoom-trigger>
             </div>
             {% elif ti.display_icon %}
             <div class="item-photo-thumb">

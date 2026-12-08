@@ -18,3 +18,8 @@ gunicorn==23.0.0
 # --- Utility -------------------------------------------------------------------
 python-dotenv==1.2.4
 psutil==6.1.0
+
+# Miniature di foto e copertine (app/thumbnails.py). pillow-heif serve
+# solo a leggere le foto HEIC dell'iPhone.
+Pillow==13.0.0
+pillow-heif==1.9.0

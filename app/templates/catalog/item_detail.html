@@ -58,7 +58,7 @@
     <div class="item-photo-widget" style="margin-bottom:20px;">
       <div class="item-photo-preview {{ 'has-photo' if item.has_photo }}">
         {% if item.has_photo %}
-        <img src="{{ url_for('catalog.item_photo_file', item_id=item.id) }}" alt="Foto di {{ item.name }}" data-photo-zoom-trigger>
+        <img src="{{ url_for('catalog.item_photo_file', item_id=item.id, mini=1) }}" data-full-src="{{ url_for('catalog.item_photo_file', item_id=item.id) }}" alt="Foto di {{ item.name }}" data-photo-zoom-trigger>
         {% elif item.icon %}
         {{ item_icon_or_emoji(item.icon) }}
         {% else %}
@@ -219,7 +219,7 @@
             <td data-label="Foto">
               <div class="item-photo-thumb">
                 {% if v.has_photo %}
-                <img src="{{ url_for('catalog.variant_photo_file', item_id=item.id, variant_id=v.id) }}" alt="Foto di {{ v.description }}" data-photo-zoom-trigger>
+                <img src="{{ url_for('catalog.variant_photo_file', item_id=item.id, variant_id=v.id, mini=1) }}" data-full-src="{{ url_for('catalog.variant_photo_file', item_id=item.id, variant_id=v.id) }}" alt="Foto di {{ v.description }}" data-photo-zoom-trigger>
                 {% else %}
                 <i data-lucide="image" class="icon"></i>
                 {% endif %}

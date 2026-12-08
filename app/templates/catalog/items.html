@@ -107,7 +107,7 @@
         <td>
           {% if item.has_photo %}
           <div class="item-photo-thumb" style="margin-right:8px;">
-            <img src="{{ url_for('catalog.item_photo_file', item_id=item.id) }}" alt="Foto di {{ item.name }}" data-photo-zoom-trigger>
+            <img src="{{ url_for('catalog.item_photo_file', item_id=item.id, mini=1) }}" data-full-src="{{ url_for('catalog.item_photo_file', item_id=item.id) }}" alt="Foto di {{ item.name }}" loading="lazy" data-photo-zoom-trigger>
           </div>
           {% elif item.icon %}
           <div class="item-photo-thumb" style="margin-right:8px;">

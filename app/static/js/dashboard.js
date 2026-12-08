@@ -851,7 +851,11 @@ function initVariantModal() {
       const thumb = document.createElement("div");
       thumb.className = "item-photo-thumb";
       const img = document.createElement("img");
-      img.src = v.photo_url;
+      // Nel riquadro la miniatura; l'originale solo quando si ingrandisce
+      // (vedi initPhotoZoom in app.js e app/thumbnails.py).
+      img.src = v.photo_thumb_url || v.photo_url;
+      img.dataset.fullSrc = v.photo_url;
+      img.loading = "lazy";
       img.alt = `Foto di ${v.description}`;
       img.setAttribute("data-photo-zoom-trigger", "");
       thumb.appendChild(img);

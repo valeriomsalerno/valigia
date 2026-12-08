@@ -459,6 +459,7 @@ def _register_template_helpers(app: Flask) -> None:
             # mostrarne una nemmeno quando il modello ne aveva una caricata.
             "has_photo": variant.has_photo,
             "photo_url": url_for("catalog.variant_photo_file", item_id=variant.item_id, variant_id=variant.id) if variant.has_photo else None,
+            "photo_thumb_url": url_for("catalog.variant_photo_file", item_id=variant.item_id, variant_id=variant.id, mini=1) if variant.has_photo else None,
         }
 
     @app.context_processor

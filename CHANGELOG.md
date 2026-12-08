@@ -8,25 +8,23 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.20.0 — 8 dicembre 2026 — Backup automatico ogni giorno
+## v3.21.0 — 8 dicembre 2026 — Miniature: liste con foto molto più veloci
 
-### Nuovo: il backup si fa da solo
+### Corretto: lentezza nelle pagine con molte foto
 
-Una volta al giorno il container crea da solo un backup completo (lo
-stesso `.zip` della pagina Backup: database, foto, copertine, catalogo
-di base) in `data/backups/`, e tiene gli ultimi 14. Non serve più
-configurare nulla sul computer che ospita l'app.
+Le foto degli oggetti si vedono quasi sempre in un riquadrino, ma al
+telefono arrivava ogni volta il file originale, anche di diversi
+megabyte l'uno. Ora negli elenchi (viaggio, catalogo, Calendario, scelta
+del modello) arriva una miniatura di pochi kilobyte; l'originale si
+scarica solo quando tocchi la foto per ingrandirla. Lo stesso vale per
+le copertine caricate a mano, negli elenchi dei viaggi.
 
-- Il primo backup parte un paio di minuti dopo l'avvio; i successivi
-  quando l'ultimo ha più di un giorno (riavviare il container non ne
-  crea di nuovi e non fa saltare il turno).
-- Nel file `.env` puoi cambiare ogni quante ore
-  (`VALIGIA_BACKUP_OGNI_ORE`, `0` per spegnerlo) e quanti tenerne
-  (`VALIGIA_BACKUP_CONSERVA`).
+- Non c'è nulla da fare sulle foto già caricate: la miniatura viene
+  creata la prima volta che serve (quindi la PRIMA apertura di ogni
+  pagina dopo l'aggiornamento è ancora lenta, dalla seconda no).
+- Le foto in formato HEIC dell'iPhone, che fuori da Safari non si
+  vedevano, ora hanno un'anteprima su qualunque browser.
+- Le miniature stanno in `data/thumb-cache/`, non entrano nel backup
+  (si ricreano da sole) e la cartella si può cancellare quando vuoi.
 
-**Attenzione:** questi backup stanno sullo stesso disco dell'app. Ti
-proteggono da un errore o da un aggiornamento andato male, non dalla
-rottura del disco: ogni tanto copia la cartella `data/backups/` altrove
-(un disco esterno, iCloud Drive…).
-
-Vedi `CONTEXT.md`, sezione 4.56, per i dettagli tecnici.
+Vedi `CONTEXT.md`, sezione 4.57, per i dettagli tecnici.

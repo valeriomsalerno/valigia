@@ -9,9 +9,9 @@
   {# o.trip_item.item può mancare (viaggio concluso, oggetto poi eliminato
      dal catalogo): in quel caso resta l'icona salvata nell'istantanea. #}
   {% if o.variant and o.trip_item.item and o.variant.has_photo %}
-  <img src="{{ url_for('catalog.variant_photo_file', item_id=o.trip_item.item.id, variant_id=o.variant.id) }}" alt="Foto di {{ o.variant.description }}" loading="lazy" data-photo-zoom-trigger>
+  <img src="{{ url_for('catalog.variant_photo_file', item_id=o.trip_item.item.id, variant_id=o.variant.id, mini=1) }}" data-full-src="{{ url_for('catalog.variant_photo_file', item_id=o.trip_item.item.id, variant_id=o.variant.id) }}" alt="Foto di {{ o.variant.description }}" loading="lazy" data-photo-zoom-trigger>
   {% elif o.trip_item.item and o.trip_item.item.has_photo %}
-  <img src="{{ url_for('catalog.item_photo_file', item_id=o.trip_item.item.id) }}" alt="Foto di {{ o.trip_item.display_name }}" loading="lazy" data-photo-zoom-trigger>
+  <img src="{{ url_for('catalog.item_photo_file', item_id=o.trip_item.item.id, mini=1) }}" data-full-src="{{ url_for('catalog.item_photo_file', item_id=o.trip_item.item.id) }}" alt="Foto di {{ o.trip_item.display_name }}" loading="lazy" data-photo-zoom-trigger>
   {% elif o.trip_item.display_icon %}
   {{ item_icon_or_emoji(o.trip_item.display_icon) }}
   {% else %}
