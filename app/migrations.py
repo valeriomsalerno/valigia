@@ -1087,6 +1087,14 @@ def foreign_keys_blockers(conn) -> list[str]:
     return blockers
 
 
+def _migrate_to_v29(conn) -> None:
+    """v3.24.0 — verifica in due passaggi: quattro colonne in più su users (vedi models.py::User)."""
+    _add_column(conn, "users", "totp_enabled", "BOOLEAN NOT NULL DEFAULT 0")
+    _add_column(conn, "users", "totp_secret", "VARCHAR(64)")
+    _add_column(conn, "users", "totp_last_counter", "INTEGER")
+    _add_column(conn, "users", "totp_recovery_hashes", "TEXT")
+
+
 # Elenco ordinato delle migrazioni: indice 0 porta alla versione 1, ecc.
 _MIGRATIONS = [
     _migrate_to_v1,
@@ -1117,6 +1125,7 @@ _MIGRATIONS = [
     _migrate_to_v26,
     _migrate_to_v27,
     _migrate_to_v28,
+    _migrate_to_v29,
 ]
 
 
