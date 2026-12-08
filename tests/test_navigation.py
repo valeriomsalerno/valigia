@@ -220,3 +220,42 @@ def test_impostazioni_in_una_pagina(app):
     html = _login(app, "familiare").get("/impostazioni/").data.decode("utf-8")
     assert "Amministrazione" not in html and 'href="/utenti/"' not in html
     assert 'href="/account/due-passaggi"' in html
+
+
+# ---------------------------------------------------------------------------
+# v3.26.1: velocità percepita
+# ---------------------------------------------------------------------------
+def test_file_statici_con_versione_validi_un_anno(app):
+    client = app.test_client()
+    versioned = client.get(f"/static/css/style.css?v={app.config['APP_VERSION']}")
+    assert "immutable" in versioned.headers["Cache-Control"]
+    assert "max-age=31536000" in client.get("/static/js/vendor/lucide-1.89.0.min.js").headers["Cache-Control"]
+    # Senza versione nell'indirizzo (icone, manifest) resta la validità breve: cambiano senza cambiare nome.
+    assert "immutable" not in client.get("/static/manifest.webmanifest").headers.get("Cache-Control", "")
+    sw = client.get("/sw.js").data.decode("utf-8")
+    assert 'url.searchParams.has("v")' in sw and "caches.match(req).then((cached) => cached ||" in sw
+
+
+def test_tempi_del_server_misurati_e_pagine_lente_nel_log(app, caplog):
+    import logging
+
+    client = app.test_client()
+    _login_admin(client)
+    res = client.get("/")
+    timing = res.headers["Server-Timing"]
+    assert timing.startswith("app;dur=") and 'query"' in timing
+    assert int(timing.split('desc="')[1].split(" ")[0]) > 0
+
+    app.config["SLOW_REQUEST_MS"] = 0
+    with caplog.at_level(logging.WARNING):
+        client.get("/viaggi/")
+    assert any("Pagina lenta: GET /viaggi/" in r.getMessage() for r in caplog.records)
+
+
+def test_barra_in_alto_su_telefono_ha_l_angolo_destro_libero(app):
+    css = open(app.static_folder + "/css/style.css", encoding="utf-8").read()
+    block = css.split("Telefono: pulsanti della barra in alto al centro")[1]
+    assert "grid-template-columns: minmax(max-content, 1fr) auto auto auto 1fr" in block
+    client = app.test_client()
+    _login_admin(client)
+    assert '<span class="topbar-offline"' in client.get("/").data.decode("utf-8")

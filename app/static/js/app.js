@@ -417,8 +417,56 @@ function initSearchShortcut() {
   });
 }
 
+/**
+ * Un segno immediato al tocco di un link (v3.26.1). Da telefono ogni
+ * pagina è un caricamento completo: fra il tocco e la pagina nuova
+ * passava fino a un secondo senza alcun segnale, e sembrava che il tocco
+ * non fosse arrivato. Ora una barra sottile parte subito in cima.
+ * Esclusi: link gestiti dal JavaScript (preventDefault), nuove schede,
+ * download, salti dentro la stessa pagina. Si spegne tornando indietro
+ * (pagina ripresa dalla cache del browser) e comunque dopo 10 secondi,
+ * per i link che scaricano un file senza cambiare pagina.
+ */
+function initPageLoadingBar() {
+  const bar = document.createElement("div");
+  bar.className = "page-loading-bar";
+  bar.setAttribute("aria-hidden", "true");
+  document.body.appendChild(bar);
+  let timer = null;
+  const stop = () => {
+    clearTimeout(timer);
+    bar.classList.remove("is-loading");
+  };
+  const start = () => {
+    stop();
+    void bar.offsetWidth; // riparte da zero anche se era già in corsa
+    bar.classList.add("is-loading");
+    timer = setTimeout(stop, 10000);
+  };
+
+  // Si decide un istante DOPO: un gestore registrato più tardi sul
+  // documento può ancora annullare il tocco, e la barra resterebbe accesa.
+  document.addEventListener("click", (e) => setTimeout(() => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const link = e.target.closest && e.target.closest("a[href]");
+    if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+    const url = new URL(link.href, window.location.href);
+    if (url.origin !== window.location.origin) return;
+    if (url.hash && url.pathname === window.location.pathname && url.search === window.location.search) return;
+    start();
+  }, 0));
+  document.addEventListener("submit", (e) => setTimeout(() => {
+    if (!e.defaultPrevented && !(e.target.target && e.target.target !== "_self")) start();
+  }, 0));
+  window.addEventListener("pageshow", stop);
+  // Su iOS gli stili :active (il pulsante che si "abbassa") valgono solo
+  // se la pagina ascolta i tocchi.
+  document.addEventListener("touchstart", () => {}, { passive: true });
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initIcons();
+  initPageLoadingBar();
   initQuickSearch();
   initSearchShortcut();
   initLogout();
