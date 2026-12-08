@@ -1,35 +1,15 @@
 {% extends "base.html" %}
 {% from "_macros.html" import item_icon_or_emoji %}
+{% from "trips/_trip_nav.html" import trip_nav with context %}
 {% block title %}{{ trip.destination }} — {{ app_name }}{% endblock %}
 
 {% block content %}
 
-<a href="{{ url_for('trips.list_trips') }}" class="btn btn-ghost btn-sm" style="margin-bottom:10px;">
-  <i data-lucide="plane" class="icon"></i> Tutti i viaggi
-</a>
-
-<div class="flex gap-sm" style="flex-wrap:wrap; justify-content:flex-end; gap:10px;">
-  {% if not is_owner %}
+{% if not is_owner %}
+<div class="flex" style="justify-content:flex-end; margin-bottom:10px;">
   <span class="shared-badge"><i data-lucide="users" class="icon"></i> Viaggio di {{ trip.owner.display_name }}</span>
-  {% endif %}
-
-  <div class="flex gap-sm" style="flex-wrap:wrap; justify-content:flex-end;">
-    <a href="{{ url_for('trips.manage_luggage', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-      <i data-lucide="briefcase" class="icon"></i> Valigie
-    </a>
-    <a href="{{ url_for('trips.calendar', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-      <i data-lucide="calendar" class="icon"></i> Calendario
-    </a>
-    {% if is_owner %}
-    <a href="{{ url_for('trips.manage_sharing', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-      <i data-lucide="users" class="icon"></i> Condividi
-    </a>
-    <a href="{{ url_for('trips.edit', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-      <i data-lucide="pencil" class="icon"></i> Modifica
-    </a>
-    {% endif %}
-  </div>
 </div>
+{% endif %}
 
 <!-- ============================================================
      Carta d'imbarco
@@ -109,19 +89,11 @@
 </div>
 
 <!-- ============================================================
-     Schede principali: Valigia / Lista della spesa
+     Sezioni del viaggio: Lista / Spesa / Calendario / Valigie (vedi _trip_nav.html)
      ============================================================ -->
-<div class="main-tabs" data-main-tabs data-trip-id="{{ trip.id }}">
-  <button type="button" class="main-tab active" data-main-tab-btn="valigia">
-    <i data-lucide="briefcase" class="icon"></i> Valigia
-  </button>
-  <button type="button" class="main-tab" data-main-tab-btn="spesa" id="spesa">
-    <i data-lucide="shopping-cart" class="icon"></i> Lista della spesa
-    {# Stesso conteggio che il JS riceve poi come stats.spesa_viaggio (vedi utils.shopping_badge_counts). #}
-    {% set tot_spesa_count = shopping_summary | map(attribute='missing_items') | map('length') | sum %}
-    <span class="badge-count" data-main-tab-shopping-badge {% if not tot_spesa_count %}style="display:none;"{% endif %}>{{ tot_spesa_count or '' }}</span>
-  </button>
-</div>
+{# Stesso conteggio che il JS riceve poi come stats.spesa_viaggio (vedi utils.shopping_badge_counts). #}
+{% set tot_spesa_count = shopping_summary | map(attribute='missing_items') | map('length') | sum %}
+{{ trip_nav(trip, 'valigia', in_workspace=true, spesa_count=tot_spesa_count) }}
 
 <!-- ============================================================
      Pannello Valigia
@@ -142,39 +114,36 @@
   </div>
   {% endif %}
 
-  <div class="toolbar">
-    <div class="flex gap-sm" style="flex:1; flex-wrap:wrap;">
-      <div class="search-field">
-        <i data-lucide="search" class="icon"></i>
-        <input type="text" value="{{ search }}" placeholder="Cerca un oggetto…" data-item-search>
-      </div>
+  {# Ricerca sempre visibile; tutti gli altri filtri dietro "Filtri" (v3.26.0):
+     da telefono occupavano quasi una schermata prima del primo oggetto.
+     Aperti di partenza sugli schermi larghi (vedi initFiltersPanel in
+     dashboard.js), con il numero di filtri attivi sempre in vista. Le
+     azioni "Ricalcola" e "Nuovo oggetto" sono nel menu "⋯" del viaggio. #}
+  <div class="toolbar workspace-toolbar">
+    <div class="search-field">
+      <i data-lucide="search" class="icon"></i>
+      <input type="text" value="{{ search }}" placeholder="Cerca un oggetto…" data-item-search>
     </div>
-
-    <label class="switch-row" title="Nasconde dalla vista gli oggetti già in valigia (verdi)">
-      <span class="switch-track"><input type="checkbox" data-hide-completed><span class="switch-thumb"></span></span>
-      <span class="switch-label">Nascondi già in valigia</span>
-    </label>
-
-    <label class="switch-row" title="Nasconde dalla vista gli oggetti non necessari per questo viaggio (grigi)">
-      <span class="switch-track"><input type="checkbox" data-hide-unnecessary><span class="switch-thumb"></span></span>
-      <span class="switch-label">Nascondi non necessari</span>
-    </label>
-
-    {% if not frozen %}
-    <form method="post" action="{{ url_for('trips.recompute', trip_id=trip.id) }}"
-          onsubmit="return confirm('Ricalcola le quantità automatiche, aggiunge gli oggetti nuovi del catalogo, rimuove quelli nel frattempo archiviati e riallinea l\'ordine a quello del catalogo. Continuare?');">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-ghost btn-sm" title="Ricalcola quantità, aggiunge/rimuove oggetti e riallinea l'ordine al catalogo">
-        <i data-lucide="refresh-cw" class="icon"></i> Ricalcola
-      </button>
-    </form>
-    <a href="{{ url_for('catalog.new_item') }}" class="btn btn-brass btn-sm">
-      <i data-lucide="plus" class="icon"></i> Nuovo oggetto
-    </a>
-    {% endif %}
+    <button type="button" class="btn btn-ghost btn-sm filters-toggle" data-filters-toggle
+            aria-expanded="false" aria-controls="workspace-filters">
+      <i data-lucide="sliders-horizontal" class="icon"></i> Filtri
+      <span class="badge-count badge-count--brass" data-filters-count style="display:none;"></span>
+    </button>
   </div>
 
-  <div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per stato</div>
+  <div class="filters-panel" id="workspace-filters" data-filters-panel hidden>
+    <div class="filters-switches">
+      <label class="switch-row" title="Nasconde dalla vista gli oggetti già in valigia (verdi)">
+        <span class="switch-track"><input type="checkbox" data-hide-completed><span class="switch-thumb"></span></span>
+        <span class="switch-label">Nascondi già in valigia</span>
+      </label>
+      <label class="switch-row" title="Nasconde dalla vista gli oggetti non necessari per questo viaggio (grigi)">
+        <span class="switch-track"><input type="checkbox" data-hide-unnecessary><span class="switch-thumb"></span></span>
+        <span class="switch-label">Nascondi non necessari</span>
+      </label>
+    </div>
+
+    <div class="filters-label">Stato</div>
   <div class="status-pills" data-status-pills>
     <button type="button" class="status-pill status-pill--tutti is-active" data-status-filter="">Tutti</button>
     <button type="button" class="status-pill status-pill--verde" data-status-filter="conservato">
@@ -189,7 +158,7 @@
       <span class="dot dot--grigio"></span> Non necessario</button>
   </div>
 
-  <div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per valigia</div>
+    <div class="filters-label">Valigia</div>
   <div class="status-pills" data-luggage-type-pills>
     <button type="button" class="status-pill status-pill--tutti is-active" data-luggage-type-filter="">
       <i data-lucide="layers" class="icon" style="width:13px;height:13px;"></i> Tutte le valigie</button>
@@ -199,6 +168,11 @@
       <i data-lucide="{{ current_user.luggage_type_icon('stiva') }}" class="icon" style="width:13px;height:13px;"></i> Stiva</button>
     <button type="button" class="status-pill status-pill--tutti" data-luggage-type-filter="zaino">
       <i data-lucide="{{ current_user.luggage_type_icon('zaino') }}" class="icon" style="width:13px;height:13px;"></i> Zaino</button>
+  </div>
+
+    <button type="button" class="btn btn-ghost btn-sm filters-reset" data-filters-reset style="display:none;">
+      <i data-lucide="x" class="icon"></i> Azzera filtri
+    </button>
   </div>
 
   {% if not grouped %}

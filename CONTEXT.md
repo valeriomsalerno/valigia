@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.25.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.26.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,43 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.62. Navigazione: sezioni del viaggio, filtri, ricerca, Impostazioni (v3.26.0)
+
+Ritorno indietro: etichetta `stabile-3.25.0` (nessuna modifica al database).
+
+**Sezioni del viaggio.** Macro `trip_nav(trip, active, in_workspace,
+spesa_count)` in `trips/_trip_nav.html`, usata da workspace, calendar,
+luggage, sharing e form (solo in modifica). Solo nel workspace porta
+`data-main-tabs data-trip-id` e Lista/Spesa sono `<button
+data-main-tab-btn>` (initMainTabs); altrove sono link
+(`…#spesa` apre la Spesa). `data-main-tabs` NON deve comparire in altre
+pagine: il JS lo usa per riconoscere il workspace (scroll per viaggio,
+lista della spesa dal vivo). Fuori dal workspace il numero della Spesa
+viene dal global Jinja `trip_spesa_count(trip)`. Il "⋯" è fuori
+dall'area che scorre di lato (un contenitore con overflow taglierebbe
+il menu). Sotto i 420px le schede perdono l'icona.
+
+**Filtri.** In `workspace.html` la barra ha solo ricerca e
+`[data-filters-toggle]`; il resto è in `[data-filters-panel]` (attributo
+`hidden`, aperto da initFiltersPanel sopra gli 860px).
+`updateFiltersCount` (chiamata da applyItemFilters) aggiorna il numero e
+"Azzera filtri"; la ricerca testuale non conta come filtro.
+
+**Vista ricordata.** `initWorkspaceViewState`: categoria, stato,
+tipologia, interruttori e ricerca in `sessionStorage`
+(`valigia-view-trip-<id>`), salvati a `beforeunload` e rimessi al
+caricamento PRIMA dello scorrimento (initWorkspaceScrollRestore scorre al
+frame successivo). La scheda Lista/Spesa non si ricorda.
+
+**Ricerca.** `dashboard.search` (`/cerca`, `frammento=1` per i soli
+risultati), `utils.quick_search` (in Python, con `_fold` per accenti e
+maiuscole; chiavi `viaggi`/`oggetti`/`valigie`), `initQuickSearch` e
+`initSearchShortcut` in app.js. Solo dati di `current_user` e viaggi
+accessibili.
+
+**Impostazioni.** `settings.index` (`/impostazioni/`), il menu utente ha
+Profilo / Impostazioni / Esci.
 
 ## 4.61. Navigazione: barra in basso sui telefoni (v3.25.0)
 

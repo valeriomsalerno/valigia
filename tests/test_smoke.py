@@ -3857,7 +3857,7 @@ def test_luggage_type_pills_use_catalog_icon_preferences(app):
     # Icone di default: coincidono con i nomi già cablati in precedenza.
     html_default = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
     assert 'data-luggage-type-filter="cabina">\n      <i data-lucide="briefcase"' in html_default
-    assert "Filtra per valigia" in html_default
+    assert '<div class="filters-label">Valigia</div>' in html_default  # dalla v3.26.0 dentro il pannello "Filtri"
 
     # Personalizzate: la pillola deve riflettere la nuova scelta.
     with app.app_context():
@@ -4495,6 +4495,7 @@ def test_workspace_has_da_indossare_filter_and_section_titles(app):
     assert idx_occhiali > 0 and idx_sciarpa > 0
 
     # (2) Titoli di sezione, stesso formato di "Filtra per valigia".
-    assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per stato</div>' in html
+    # Dalla v3.26.0 stato e valigia stanno nel pannello "Filtri", con titoli brevi.
+    assert '<div class="filters-label">Stato</div>' in html
     assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>' in html
-    assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per valigia</div>' in html
+    assert '<div class="filters-label">Valigia</div>' in html

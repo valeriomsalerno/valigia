@@ -578,6 +578,135 @@ function applyItemFilters() {
     const tuttiBtn = document.querySelector('[data-category-tab="all"]');
     if (tuttiBtn && !tuttiBtn.classList.contains("active")) tuttiBtn.click();
   }
+
+  updateFiltersCount();
+}
+
+/* =============================================================================
+   Pannello "Filtri" del viaggio (v3.26.0)
+   =============================================================================
+   Stato, tipologia di valigia e i due interruttori stanno dietro un
+   pulsante: da telefono occupavano quasi una schermata prima del primo
+   oggetto. Aperto di partenza sugli schermi larghi, chiuso sui telefoni;
+   il numero sul pulsante dice quanti filtri sono attivi anche a pannello
+   chiuso (altrimenti oggetti "spariti" senza un motivo visibile). La
+   ricerca testuale non conta: è sempre in vista.
+   ============================================================================= */
+function activeFiltersCount() {
+  let n = 0;
+  const status = document.querySelector("[data-status-pills] .status-pill.is-active");
+  if (status && status.dataset.statusFilter) n += 1;
+  const luggage = document.querySelector("[data-luggage-type-pills] .status-pill.is-active");
+  if (luggage && luggage.dataset.luggageTypeFilter) n += 1;
+  document.querySelectorAll("[data-hide-completed], [data-hide-unnecessary]").forEach((t) => {
+    if (t.checked) n += 1;
+  });
+  return n;
+}
+
+function updateFiltersCount() {
+  const badge = document.querySelector("[data-filters-count]");
+  if (!badge) return;
+  const n = activeFiltersCount();
+  badge.textContent = n > 0 ? String(n) : "";
+  badge.style.display = n > 0 ? "inline-flex" : "none";
+  const reset = document.querySelector("[data-filters-reset]");
+  if (reset) reset.style.display = n > 0 ? "" : "none";
+}
+
+function initFiltersPanel() {
+  const panel = document.querySelector("[data-filters-panel]");
+  const toggle = document.querySelector("[data-filters-toggle]");
+  if (!panel || !toggle) return;
+
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  setOpen(window.matchMedia("(min-width: 861px)").matches);
+  toggle.addEventListener("click", () => setOpen(panel.hidden));
+
+  const reset = panel.querySelector("[data-filters-reset]");
+  if (reset) {
+    reset.addEventListener("click", () => {
+      document.querySelector('[data-status-pills] [data-status-filter=""]')?.click();
+      document.querySelector('[data-luggage-type-pills] [data-luggage-type-filter=""]')?.click();
+      document.querySelectorAll("[data-hide-completed], [data-hide-unnecessary]").forEach((t) => {
+        if (t.checked) {
+          t.checked = false;
+          t.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      });
+    });
+  }
+  updateFiltersCount();
+}
+
+/* =============================================================================
+   Il viaggio si riapre com'era (v3.26.0)
+   =============================================================================
+   Aprendo un oggetto nel catalogo e tornando al viaggio, la pagina si
+   ricaricava con categoria "Tutti" e filtri azzerati: la posizione di
+   scorrimento salvata (initWorkspaceScrollRestore) puntava allora a
+   un'altra riga, perché la lista sotto era diversa. Ora categoria,
+   filtri e ricerca vengono ricordati per quel viaggio, in questa scheda
+   del browser, e rimessi PRIMA che lo scorrimento venga ripristinato
+   (quello avviene al frame successivo, vedi requestAnimationFrame lì).
+   La scheda Lista/Spesa non si ricorda: decide l'indirizzo (#spesa).
+   ============================================================================= */
+function initWorkspaceViewState() {
+  const marker = document.querySelector("[data-main-tabs]");
+  if (!marker || !marker.dataset.tripId || !document.querySelector("[data-filters-panel]")) return;
+  const key = `valigia-view-trip-${marker.dataset.tripId}`;
+
+  const read = () => {
+    const activeCat = document.querySelector("[data-category-tabs] .category-tab.active");
+    const status = document.querySelector("[data-status-pills] .status-pill.is-active");
+    const luggage = document.querySelector("[data-luggage-type-pills] .status-pill.is-active");
+    const search = document.querySelector("[data-item-search]");
+    return {
+      cat: activeCat ? activeCat.dataset.categoryTab : "all",
+      status: status ? status.dataset.statusFilter : "",
+      luggage: luggage ? luggage.dataset.luggageTypeFilter : "",
+      hideCompleted: !!document.querySelector("[data-hide-completed]")?.checked,
+      hideUnnecessary: !!document.querySelector("[data-hide-unnecessary]")?.checked,
+      search: search ? search.value : "",
+    };
+  };
+
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(key) || "null");
+  } catch (e) {
+    saved = null;
+  }
+  if (saved) {
+    const clickIfPresent = (selector) => {
+      const el = document.querySelector(selector);
+      if (el) el.click();
+    };
+    if (saved.status) clickIfPresent(`[data-status-pills] [data-status-filter="${CSS.escape(saved.status)}"]`);
+    if (saved.luggage) clickIfPresent(`[data-luggage-type-pills] [data-luggage-type-filter="${CSS.escape(saved.luggage)}"]`);
+    [["[data-hide-completed]", saved.hideCompleted], ["[data-hide-unnecessary]", saved.hideUnnecessary]].forEach(([sel, on]) => {
+      const t = document.querySelector(sel);
+      if (t && on && !t.checked) {
+        t.checked = true;
+        t.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    const search = document.querySelector("[data-item-search]");
+    if (search && saved.search && !search.value) {
+      search.value = saved.search;
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (saved.cat && saved.cat !== "all" && !(search && search.value.trim())) {
+      clickIfPresent(`[data-category-tabs] [data-category-tab="${CSS.escape(String(saved.cat))}"]`);
+    }
+  }
+
+  window.addEventListener("beforeunload", () => {
+    sessionStorage.setItem(key, JSON.stringify(read()));
+  });
 }
 
 /** Un solo gruppo di pillole "single-select" (stato oppure tipologia
@@ -1401,6 +1530,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initShoppingPanelActions();
   initShoppingSearch();
   initItemFilters();
+  initFiltersPanel();
+  initWorkspaceViewState();
   initLiveStatsPolling();
   initItemReordering();
   initCatalogItemReordering();

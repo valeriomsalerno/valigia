@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Cerca — {{ app_name }}{% endblock %}
+{% block content %}
+
+<div class="page-header">
+  <div>
+    <h1><i data-lucide="search" class="icon" style="vertical-align:-0.1em;"></i> Cerca</h1>
+    <p>Viaggi, oggetti del tuo catalogo (anche per nome di un modello) e valigie.</p>
+  </div>
+</div>
+
+<form method="get" action="{{ url_for('dashboard.search') }}" data-quick-search role="search">
+  <div class="search-field quick-search-field">
+    <i data-lucide="search" class="icon"></i>
+    <input type="search" name="q" value="{{ q }}" placeholder="Scrivi qualcosa da cercare…" autocomplete="off"
+           autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Cerca">
+  </div>
+</form>
+
+<div data-quick-search-results>
+  {% include "dashboard/_search_results.html" %}
+</div>
+
+{% endblock %}

@@ -2113,3 +2113,165 @@ body.editing-table-columns .col-resize-handle { display: block; }
 }
 
 @media print { .bottom-nav { display: none !important; } }
+
+/* -------------------------------------------------------------------------
+   Barra delle sezioni di un viaggio (v3.26.0, trips/_trip_nav.html)
+   ------------------------------------------------------------------------- */
+.trip-nav-title {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 4px;
+  color: var(--ink-500);
+  font-size: 13px;
+  text-decoration: none;
+}
+.trip-nav-title strong { color: var(--navy-900); font-size: 15px; }
+.trip-nav-title .icon { color: var(--brass-600); align-self: center; }
+.trip-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 22px;
+  margin-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.trip-nav-title + .trip-nav { margin-top: 0; }
+/* Le schede scorrono di lato se non ci stanno; il "⋯" resta FUORI da
+   quest'area, perché un elemento che scorre taglierebbe il suo menu. */
+.trip-nav-tabs {
+  display: flex;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.trip-nav-tabs::-webkit-scrollbar { display: none; }
+.trip-nav .main-tab { white-space: nowrap; text-decoration: none; flex-shrink: 0; }
+.trip-nav-more { flex-shrink: 0; margin-bottom: 4px; }
+.trip-nav-more .dropdown-menu { left: auto; right: 0; }
+.dropdown-toggle.trip-nav-more-toggle {
+  color: var(--ink-500);
+  border-color: var(--line);
+  padding: 6px 9px;
+}
+.dropdown-toggle.trip-nav-more-toggle:hover,
+.dropdown-toggle.trip-nav-more-toggle.active { background: var(--ivory); color: var(--navy-900); }
+.trip-nav-more-toggle .icon { width: 18px; height: 18px; }
+.trip-nav .main-tab .badge-count { margin-left: 2px; }
+@media (max-width: 860px) {
+  .trip-nav .main-tab { padding: 10px 10px; font-size: 13.5px; gap: 6px; }
+}
+@media (max-width: 420px) {
+  /* Su un telefono stretto le quattro schede ci stanno solo senza icone. */
+  .trip-nav .main-tab > .icon { display: none; }
+}
+
+/* Filtri del viaggio raccolti dietro un pulsante (v3.26.0) */
+.workspace-toolbar { flex-wrap: nowrap; }
+.workspace-toolbar .search-field { flex: 1 1 auto; }
+.filters-toggle { flex-shrink: 0; }
+.filters-toggle[aria-expanded="true"] { background: var(--ivory); }
+.badge-count.badge-count--brass { background: var(--brass-600); }
+.filters-panel {
+  margin: -6px 0 16px;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.filters-panel[hidden] { display: none; }
+.filters-switches { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.filters-label {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+.filters-reset { margin-top: 14px; }
+
+/* -------------------------------------------------------------------------
+   Ricerca rapida (v3.26.0)
+   ------------------------------------------------------------------------- */
+.topbar-search {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  margin-left: auto;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,0.16);
+  color: var(--ivory);
+}
+.topbar-search:hover, .topbar-search.active { background: rgba(255,255,255,0.08); }
+.topbar-search .icon { width: 18px; height: 18px; }
+.topbar-search + .dropdown.user-menu { margin-left: 0; }
+@media (max-width: 860px) {
+  .topbar-search { margin-left: 0; }
+}
+
+.quick-search-field { max-width: 620px; margin-bottom: 20px; padding: 11px 16px; }
+.quick-search-field input { font-size: 16px; } /* 16px: sotto, Safari su iPhone ingrandisce la pagina al tocco */
+.search-section { max-width: 620px; margin-bottom: 22px; }
+.search-section h2 {
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin-bottom: 8px;
+}
+.search-results { padding: 4px; }
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+.search-result + .search-result { border-top: 1px solid var(--line); }
+.search-result:hover { background: var(--ivory); }
+.search-result-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.search-result-text strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-result-text small { color: var(--ink-500); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-result > .icon { color: var(--ink-300); flex-shrink: 0; }
+
+/* -------------------------------------------------------------------------
+   Pagina Impostazioni (v3.26.0)
+   ------------------------------------------------------------------------- */
+.settings-group { max-width: 620px; margin-bottom: 22px; }
+.settings-group h2 {
+  font-size: 13px;
+  font-family: inherit;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+  margin-bottom: 8px;
+}
+.settings-group .card { padding: 4px; }
+.settings-link {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  text-decoration: none;
+}
+.settings-link + .settings-link { border-top: 1px solid var(--line); }
+.settings-link:hover { background: var(--ivory); }
+.settings-link > .icon:first-child { width: 20px; height: 20px; color: var(--brass-600); flex-shrink: 0; }
+.settings-link > .icon:last-child { color: var(--ink-300); flex-shrink: 0; }
+.settings-link-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.settings-link-text strong { font-weight: 600; }
+.settings-link-text small { color: var(--ink-500); font-size: 12.5px; }

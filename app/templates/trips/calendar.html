@@ -1,15 +1,15 @@
 {% extends "base.html" %}
+{% from "trips/_trip_nav.html" import trip_nav with context %}
 {% block title %}Calendario — {{ trip.destination }} — {{ app_name }}{% endblock %}
 {% block content %}
+
+{{ trip_nav(trip, 'calendario') }}
 
 <div class="page-header">
   <div>
     <h1><i data-lucide="calendar-days" class="icon" style="vertical-align:-0.1em;"></i> Calendario</h1>
     <p>{{ trip.destination }} — cosa usare, giorno per giorno</p>
   </div>
-  <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="arrow-left" class="icon"></i> Torna al viaggio
-  </a>
 </div>
 
 <div data-calendar-root data-trip-id="{{ trip.id }}">

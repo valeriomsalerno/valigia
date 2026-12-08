@@ -538,6 +538,13 @@ def _register_template_helpers(app: Flask) -> None:
             "photo_thumb_url": url_for("catalog.variant_photo_file", item_id=variant.item_id, variant_id=variant.id, mini=1) if variant.has_photo else None,
         }
 
+    @app.template_global()
+    def trip_spesa_count(trip):
+        """Il numero sulla scheda "Spesa" della barra di un viaggio, nelle pagine diverse dal workspace (vedi trips/_trip_nav.html)."""
+        from flask_login import current_user
+        from app.utils import shopping_badge_counts
+        return shopping_badge_counts(current_user, trip).get("spesa_viaggio", 0)
+
     @app.context_processor
     def inject_globals():
         return {
