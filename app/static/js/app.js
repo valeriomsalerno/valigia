@@ -464,8 +464,34 @@ function initPageLoadingBar() {
   document.addEventListener("touchstart", () => {}, { passive: true });
 }
 
+/**
+ * Ricorda l'ultima pagina aperta (v3.27.0), per farci ripartire l'app
+ * quando iOS la riapre da capo (vedi lo script in testa a base.html).
+ * Salvata anche quando lo schermo si spegne o l'app va in secondo piano
+ * ("visibilitychange"): è l'ultimo segnale che iOS manda prima di poter
+ * chiudere l'app, "beforeunload" in quel caso non arriva mai.
+ */
+function initRememberPage() {
+  if (!document.body.hasAttribute("data-remember-page")) return;
+  const save = () => {
+    try {
+      localStorage.setItem("valigia-ultima-pagina", JSON.stringify({
+        url: location.pathname + location.search + location.hash,
+        t: Date.now(),
+      }));
+    } catch (e) { /* memoria piena o non disponibile: pazienza */ }
+  };
+  save();
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") save();
+  });
+  window.addEventListener("pagehide", save);
+  window.addEventListener("hashchange", save);
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   initIcons();
+  initRememberPage();
   initPageLoadingBar();
   initQuickSearch();
   initSearchShortcut();

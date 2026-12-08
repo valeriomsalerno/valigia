@@ -8,24 +8,36 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.26.1 — 9 dicembre 2026 — Barra in alto e velocità
+## v3.27.0 — 9 dicembre 2026 — Il viaggio resta dove l'hai lasciato
 
 Nessuna modifica al database: per tornare indietro basta reinstallare la
-versione precedente (etichetta `stabile-3.26.0`).
+versione precedente (etichetta `stabile-3.26.1`).
 
-### Pulsanti in alto al centro, sul telefono
+### L'app riparte dove eri
 
-Su alcuni iPhone la capsula con ora, batteria e rete sta nell'angolo in
-alto a destra e copriva il pulsante dell'utente, impossibile da premere.
-Menu, ricerca e utente sono ora al centro della barra.
+Quando lo schermo si spegne, iOS a volte chiude l'app; riaprendola si
+tornava alla Home e all'inizio della lista. Ora:
 
-### Pagine più rapide
+- riaprendo l'app dalla schermata Home torni all'ultima pagina aperta
+  nelle ultime 12 ore (anche nella scheda Spesa);
+- nel viaggio ritrovi la stessa altezza nella lista, la stessa categoria
+  e gli stessi filtri, anche dopo che iOS ha chiuso l'app.
 
-- Stili, script e icone non vengono più richiesti al server a ogni
-  pagina: il telefono li tiene finché non esce una nuova versione.
-- Al tocco di un link parte subito una barra sottile in cima, così si
-  vede che la pagina sta arrivando.
-- Il server annota nel log le pagine che impiega più di mezzo secondo a
-  preparare ("Pagina lenta"), per capire dove si perde il tempo.
+Il tocco su "Valigia" in alto, dentro l'app, porta sempre alla Home.
 
-Vedi `CONTEXT.md`, sezione 4.63.
+### Schermo sempre acceso
+
+Nel menu **⋯** del viaggio, **Tieni lo schermo acceso**: mentre fai la
+valigia lo schermo non si spegne, quindi l'app non va in pausa. Un
+piccolo sole accanto ai tre puntini dice che è attivo. Vale finché sei
+sul viaggio; dopo 30 minuti senza tocchi lo schermo può di nuovo
+spegnersi, per la batteria. Compare solo se il telefono lo permette.
+
+### Più spazio sul telefono
+
+- Tolta la barra di navigazione in basso (tutto resta nel menu in alto,
+  compreso "Prossimo viaggio").
+- La barra in alto non resta più fissa: scorre via con la pagina. Per
+  tornare su, un tocco sull'ora in cima allo schermo.
+
+Vedi `CONTEXT.md`, sezione 4.64.
