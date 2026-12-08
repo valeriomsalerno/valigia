@@ -127,23 +127,25 @@ prima di ogni aggiornamento che ne modifica la struttura. Nessuna di
 queste copie viene cancellata da sola: se occupano troppo spazio,
 elimina a mano le più vecchie.
 
-**Backup automatici periodici** (facoltativo, lato host): usa il comando
-`flask backup`, che produce lo stesso `.zip` completo della pagina
-Backup. **Non copiare il file `valigia.db` con `cp`** mentre l'app è
-accesa: il database lavora in modalità WAL (parte dei dati recenti vive
-in un file separato), quindi la copia può risultare incompleta o
-illeggibile — e te ne accorgeresti solo il giorno in cui ti serve.
+**Backup automatico.** Una volta al giorno il container crea da solo un
+backup completo (lo stesso `.zip` della pagina Backup) in
+`data/backups/` e tiene gli ultimi 14: non c'è nulla da configurare.
+Nel `.env` puoi cambiare ogni quante ore (`VALIGIA_BACKUP_OGNI_ORE`,
+`0` per spegnerlo) e quanti tenerne (`VALIGIA_BACKUP_CONSERVA`).
+
+Questi file stanno però sullo stesso disco dei dati: non proteggono da
+un guasto del disco. Ogni tanto copia `data/backups/` altrove (disco
+esterno, cartella sincronizzata…), a mano o con un'operazione
+programmata sull'host:
 
 ```bash
-# crontab -e sull'host, es. ogni notte alle 3:00.
-# Scrive in ./data/backups/ e tiene solo gli ultimi 14 backup programmati
-# (senza --conserva non viene mai cancellato nulla).
-0 3 * * * cd /percorso/valigia && docker compose exec -T valigia flask backup --conserva 14
-
-# Poi copia i file altrove: un backup che sta sullo stesso disco dei
-# dati non protegge da un guasto del disco.
-30 3 * * * rsync -a /percorso/valigia/data/backups/ /percorso/backup-esterno/valigia/
+rsync -a /percorso/valigia/data/backups/ /percorso/backup-esterno/valigia/
 ```
+
+**Non copiare il file `valigia.db` con `cp`** mentre l'app è accesa: il
+database lavora in modalità WAL (parte dei dati recenti vive in un file
+separato), quindi la copia può risultare incompleta o illeggibile — e
+te ne accorgeresti solo il giorno in cui ti serve. Usa i `.zip`.
 
 ## Sicurezza
 

@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.19.0.md](CHANGELOG-3.19.0.md)** — 8 dicembre 2026. Viaggi conclusi congelati, lista della spesa affidabile, sicurezza, backup completo.
 - **[CHANGELOG-3.18.0.md](CHANGELOG-3.18.0.md)** — 17 settembre 2026. "Da indossare" è un vero stato.
 - **[CHANGELOG-3.17.0.md](CHANGELOG-3.17.0.md)** — 17 settembre 2026. Filtro "Da indossare" e titoli sui filtri.
 - **[CHANGELOG-3.16.0.md](CHANGELOG-3.16.0.md)** — 17 settembre 2026. Corretto per davvero il limite di utilizzo.
