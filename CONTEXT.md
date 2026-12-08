@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.22.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.23.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,50 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.59. Controllo dei riferimenti tra tabelle (v3.23.0)
+
+**Cosa.** `PRAGMA foreign_keys=ON` su SQLite, finora mai attivo.
+
+**Perché serviva una migrazione (v28).** Il database di produzione,
+cresciuto una versione alla volta, non aveva la forma di uno appena
+creato: `trip_bags` e `bag_types` (v2.0.x) esistevano ancora e
+puntavano a viaggi e valigie (a controllo acceso, eliminare un viaggio
+sarebbe fallito); `items.default_bag_type_id` puntava a `bag_types`;
+`trip_items`, `trip_item_qty`, `trip_item_variant_qty`,
+`trip_item_day_assignments`, `trip_day_locations` erano state ricreate
+da migrazioni precedenti con SQL scritto a mano, senza alcun
+riferimento. `_migrate_to_v28` pulisce le righe orfane
+(`_clean_orphans`), elimina le due tabelle e ricostruisce ogni tabella
+che differisce dal modello (`_rebuild_from_model`, DDL generata dal
+modello stesso). Lo schema reale di produzione è fissato in
+`tests/test_foreign_keys.py`.
+
+**Tre prudenze.** (1) Prima di toccare qualcosa, `_rebuild_problems`
+verifica in sola lettura che ogni tabella si possa ricostruire senza
+perdere righe (colonne obbligatorie vuote, doppioni vietati dal
+modello): se no, la migrazione non fa NULLA. (2) A ogni avvio
+`foreign_keys_blockers` decide se accendere il controllo: tabelle
+estranee con riferimenti, riferimenti a tabelle inesistenti o righe
+orfane lo lasciano spento, con il motivo nel log. (3)
+`VALIGIA_CONTROLLO_RIFERIMENTI=0` lo spegne a mano.
+
+**Come si accende.** Listener `checkout` sul motore (non `connect`):
+il PRAGMA è ignorato dentro una transazione, e deve restare spento
+durante le migrazioni (`run_migrations` lo forza a spento) per poi
+accendersi senza chiudere le connessioni.
+
+**Regole per il futuro.** Una migrazione che ricostruisce una tabella
+crea la NUOVA con nome provvisorio e rinomina quella — mai la vecchia
+(SQLite ≥ 3.26 riscrive i riferimenti delle altre tabelle verso il nome
+vecchio). Un modello nuovo con un riferimento obbligatorio deve avere
+una relazione con `cascade` sul genitore, o eliminare il genitore
+fallirà. Nei test, per inserire apposta un dato incoerente:
+`app.config["SQLITE_FOREIGN_KEYS"] = False` e `db.session.remove()`.
+
+**Difetti veri emersi.** `Trip.day_locations` (cascade mancante) e le
+assegnazioni del Calendario di un modello eliminato
+(`_protect_frozen_history`).
 
 ## 4.58. Container senza privilegi di root (v3.22.0)
 

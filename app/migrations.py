@@ -820,6 +820,273 @@ def _migrate_to_v27(conn) -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# v28 — schema allineato ai modelli, per poter accendere il controllo dei
+# riferimenti tra tabelle (PRAGMA foreign_keys)
+# ---------------------------------------------------------------------------
+# Tabelle rimaste dalle primissime versioni (v2.0.x), i cui dati sono già
+# stati portati nelle tabelle attuali dalla migrazione 1.
+_LEGACY_TABLES = ("trip_bags", "bag_types")
+# Colonne rimaste dalle stesse versioni che puntano a quelle tabelle.
+_LEGACY_COLUMNS = {("items", "default_bag_type_id")}
+
+
+def _model_tables():
+    from app.extensions import db
+    return [t for t in db.metadata.sorted_tables if t.name != "schema_meta"]
+
+
+def _sql_literal(value) -> str | None:
+    """Un valore predefinito semplice del modello, scritto come SQL. None se non è un valore fisso."""
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return "'" + value.replace("'", "''") + "'"
+    return None
+
+
+def _column_default_sql(column) -> str | None:
+    default = getattr(column.default, "arg", None) if column.default is not None else None
+    if default is None or callable(default):
+        return None
+    return _sql_literal(getattr(default, "value", default))
+
+
+def _fk_signature(conn, table: str) -> set:
+    return {(r[3], r[2], r[4]) for r in conn.execute(text(f'PRAGMA foreign_key_list("{table}")')).fetchall()}
+
+
+def _model_fk_signature(table) -> set:
+    return {(fk.parent.name, fk.column.table.name, fk.column.name) for fk in table.foreign_keys}
+
+
+def _table_needs_rebuild(conn, table) -> bool:
+    info = conn.execute(text(f'PRAGMA table_info("{table.name}")')).fetchall()
+    existing = {r[1]: bool(r[3]) for r in info}
+    if any((table.name, name) in _LEGACY_COLUMNS for name in existing):
+        return True
+    if _fk_signature(conn, table.name) != _model_fk_signature(table):
+        return True
+    for column in table.columns:
+        if column.name not in existing:
+            return True
+        if not column.primary_key and existing[column.name] != (not column.nullable):
+            return True
+    return False
+
+
+def _rebuild_problems(conn, table) -> list[str]:
+    """Cosa impedirebbe di ricostruire `table` senza perdere righe. Sola lettura."""
+    problems = []
+    existing = {r[1] for r in conn.execute(text(f'PRAGMA table_info("{table.name}")')).fetchall()}
+    for column in table.columns:
+        if column.nullable or column.primary_key or _column_default_sql(column) is not None:
+            continue
+        if column.name not in existing:
+            problems.append(f"{table.name}.{column.name} manca e non ha un valore predefinito")
+            continue
+        n = conn.execute(text(f'SELECT COUNT(*) FROM "{table.name}" WHERE "{column.name}" IS NULL')).scalar()
+        if n:
+            problems.append(f"{table.name}.{column.name} è vuota in {n} righe ma è obbligatoria")
+
+    # Doppioni che il modello vieta ma la tabella attuale (ricreata da
+    # una vecchia migrazione senza il vincolo) ha lasciato passare.
+    from sqlalchemy import UniqueConstraint
+
+    for constraint in table.constraints:
+        if not isinstance(constraint, UniqueConstraint):
+            continue
+        cols = [c.name for c in constraint.columns]
+        if not all(c in existing for c in cols):
+            continue
+        col_list = ", ".join(f'"{c}"' for c in cols)
+        not_null = " AND ".join(f'"{c}" IS NOT NULL' for c in cols)
+        n = conn.execute(text(
+            f'SELECT COUNT(*) FROM (SELECT 1 FROM "{table.name}" WHERE {not_null} GROUP BY {col_list} HAVING COUNT(*) > 1)'
+        )).scalar()
+        if n:
+            problems.append(f"{table.name} ha {n} doppioni su ({', '.join(cols)})")
+    return problems
+
+
+def _clean_orphans(conn, log) -> None:
+    """
+    Toglie i riferimenti a righe che non esistono più, tabella per
+    tabella partendo da quelle "genitore": dove il riferimento è
+    facoltativo lo svuota, dove è obbligatorio elimina la riga (che
+    l'app comunque non può più mostrare: es. la quantità di un oggetto
+    in una valigia rimossa dal viaggio). Ogni intervento finisce nel log.
+    """
+    # Calendario, caso a parte: un'assegnazione riferita a un modello
+    # eliminato va tolta se il viaggio è ancora aperto (svuotando il
+    # riferimento diventerebbe "l'oggetto intero", che non è ciò che era
+    # stato scelto); in un viaggio concluso resta, con la sua etichetta.
+    if _table_exists(conn, "trip_item_day_assignments"):
+        result = conn.execute(text(
+            "DELETE FROM trip_item_day_assignments WHERE item_variant_id IS NOT NULL "
+            "AND item_variant_id NOT IN (SELECT id FROM item_variants) "
+            "AND trip_item_id IN (SELECT ti.id FROM trip_items ti JOIN trips t ON t.id = ti.trip_id WHERE t.frozen_at IS NULL)"
+        ))
+        if result.rowcount:
+            log.warning("Schema v28: tolte %s assegnazioni del Calendario riferite a modelli eliminati.", result.rowcount)
+
+    for table in _model_tables():
+        if not _table_exists(conn, table.name):
+            continue
+        existing = {r[1] for r in conn.execute(text(f'PRAGMA table_info("{table.name}")')).fetchall()}
+        for fk in sorted(table.foreign_keys, key=lambda f: f.parent.name):
+            col, parent, parent_col = fk.parent.name, fk.column.table.name, fk.column.name
+            if col not in existing or not _table_exists(conn, parent):
+                continue
+            where = f'"{col}" IS NOT NULL AND "{col}" NOT IN (SELECT "{parent_col}" FROM "{parent}")'
+            if fk.parent.nullable:
+                result = conn.execute(text(f'UPDATE "{table.name}" SET "{col}" = NULL WHERE {where}'))
+                action = "svuotato il riferimento in"
+            else:
+                result = conn.execute(text(f'DELETE FROM "{table.name}" WHERE {where}'))
+                action = "eliminate"
+            if result.rowcount:
+                log.warning(
+                    "Schema v28: %s %s righe di %s (%s puntava a %s inesistenti).",
+                    action, result.rowcount, table.name, col, parent,
+                )
+
+
+def _rebuild_from_model(conn, table) -> None:
+    """
+    Ricrea `table` esattamente come la dichiara il modello (colonne,
+    obbligatorietà, riferimenti) e ci riversa i dati.
+
+    Si crea la tabella NUOVA con un nome provvisorio, si copia, si
+    elimina la vecchia e solo allora si rinomina la nuova. Mai rinominare
+    la VECCHIA: da SQLite 3.26 rinominare una tabella riscrive i
+    riferimenti che le altre tabelle hanno verso di lei, che finirebbero
+    a puntare a una tabella "..._old" poi eliminata.
+    """
+    from sqlalchemy.schema import CreateTable
+
+    name, tmp = table.name, f"{table.name}__v28"
+    ddl = str(CreateTable(table).compile(conn)).strip()
+    prefix = f"CREATE TABLE {name} ("
+    if not ddl.startswith(prefix):
+        raise RuntimeError(f"DDL inattesa per {name}")
+    conn.execute(text(f'DROP TABLE IF EXISTS "{tmp}"'))
+    conn.execute(text(f'CREATE TABLE "{tmp}" (' + ddl[len(prefix):]))
+
+    old_info = conn.execute(text(f'PRAGMA table_info("{name}")')).fetchall()
+    old_columns = {r[1]: (r[2] or "") for r in old_info}
+    targets, sources = [], []
+    for column in table.columns:
+        fallback = _column_default_sql(column)
+        if column.name in old_columns:
+            targets.append(f'"{column.name}"')
+            needs_fallback = fallback is not None and not column.nullable
+            sources.append(f'COALESCE("{column.name}", {fallback})' if needs_fallback else f'"{column.name}"')
+        elif fallback is not None:
+            targets.append(f'"{column.name}"')
+            sources.append(fallback)
+
+    # Colonne che il modello non conosce più: si conservano coi loro dati
+    # (una ricostruzione non deve mai far sparire qualcosa in silenzio),
+    # tranne quelle note per puntare alle tabelle eliminate qui sotto.
+    model_columns = {c.name for c in table.columns}
+    for old_name, declared_type in old_columns.items():
+        if old_name in model_columns or (name, old_name) in _LEGACY_COLUMNS:
+            continue
+        conn.execute(text(f'ALTER TABLE "{tmp}" ADD COLUMN "{old_name}" {declared_type}'))
+        targets.append(f'"{old_name}"')
+        sources.append(f'"{old_name}"')
+
+    before = conn.execute(text(f'SELECT COUNT(*) FROM "{name}"')).scalar()
+    conn.execute(text(f'INSERT INTO "{tmp}" ({", ".join(targets)}) SELECT {", ".join(sources)} FROM "{name}"'))
+    after = conn.execute(text(f'SELECT COUNT(*) FROM "{tmp}"')).scalar()
+    if before != after:
+        raise RuntimeError(f"Ricostruzione di {name}: {before} righe prima, {after} dopo")
+    conn.execute(text(f'DROP TABLE "{name}"'))
+    conn.execute(text(f'ALTER TABLE "{tmp}" RENAME TO "{name}"'))
+
+
+def _migrate_to_v28(conn) -> None:
+    """
+    v3.23.0 — porta le tabelle di un database "storico" alla stessa forma
+    di uno appena creato, così che SQLite possa far rispettare i
+    riferimenti tra tabelle (vedi __init__.py::_enable_foreign_keys_if_safe).
+
+    Un database cresciuto versione dopo versione aveva infatti:
+      - due tabelle delle primissime versioni (trip_bags, bag_types) mai
+        più usate, ma che puntano ancora a viaggi e valigie: a controllo
+        acceso, impedirebbero di eliminarli;
+      - items.default_bag_type_id, che punta a una di quelle;
+      - cinque tabelle ricreate da migrazioni precedenti SENZA alcun
+        riferimento dichiarato (trip_items, le due delle quantità, le due
+        del Calendario): lì il controllo non avrebbe controllato nulla.
+
+    Prudenza: prima si verifica, in sola lettura, che ogni tabella si
+    possa ricostruire senza perdere righe. Se anche una sola non può, la
+    migrazione NON tocca niente e lo scrive nel log: l'app parte
+    ugualmente, col controllo spento come è sempre stato. (La copia di
+    sicurezza del database è già stata fatta da run_migrations.)
+    """
+    import logging
+
+    log = logging.getLogger("app.migrations")
+
+    if conn.execute(text("PRAGMA foreign_keys")).scalar():
+        log.error("Schema v28 saltato: il controllo dei riferimenti risulta già acceso durante le migrazioni.")
+        return
+
+    tables = [t for t in _model_tables() if _table_exists(conn, t.name)]
+    to_rebuild = [t for t in tables if _table_needs_rebuild(conn, t)]
+    legacy = [name for name in _LEGACY_TABLES if _table_exists(conn, name)]
+    if not to_rebuild and not legacy:
+        return  # database nuovo: db.create_all() l'ha già creato nella forma giusta
+
+    problems = [p for t in to_rebuild for p in _rebuild_problems(conn, t)]
+    if problems:
+        log.error(
+            "Schema v28 NON applicato (nessuna modifica fatta, il controllo dei riferimenti resta spento): %s",
+            "; ".join(problems),
+        )
+        return
+
+    _clean_orphans(conn, log)
+    for name in legacy:
+        conn.execute(text(f'DROP TABLE "{name}"'))
+    for table in to_rebuild:
+        _rebuild_from_model(conn, table)
+    log.warning(
+        "Schema v28: ricostruite %s tabelle, eliminate le tabelle superate %s.",
+        len(to_rebuild), ", ".join(legacy) or "(nessuna)",
+    )
+
+
+def foreign_keys_blockers(conn) -> list[str]:
+    """
+    Motivi per cui su questo database il controllo dei riferimenti tra
+    tabelle NON può essere acceso senza rischi (lista vuota = si può).
+    Sola lettura; chiamata a ogni avvio, dopo le migrazioni.
+    """
+    blockers = []
+    known = {t.name for t in _model_tables()} | {"schema_meta"}
+    all_tables = [
+        r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"))
+    ]
+    for name in all_tables:
+        fks = conn.execute(text(f'PRAGMA foreign_key_list("{name}")')).fetchall()
+        if name not in known and fks:
+            blockers.append(f"la tabella {name}, che l'app non usa, punta ad altre tabelle")
+        for fk in fks:
+            if fk[2] not in all_tables:
+                blockers.append(f"{name}.{fk[3]} punta alla tabella inesistente {fk[2]}")
+    violations = conn.execute(text("PRAGMA foreign_key_check")).fetchall()
+    if violations:
+        tables = sorted({v[0] for v in violations})
+        blockers.append(f"{len(violations)} righe puntano a dati inesistenti (in: {', '.join(tables)})")
+    return blockers
+
+
 # Elenco ordinato delle migrazioni: indice 0 porta alla versione 1, ecc.
 _MIGRATIONS = [
     _migrate_to_v1,
@@ -849,6 +1116,7 @@ _MIGRATIONS = [
     _migrate_to_v25,
     _migrate_to_v26,
     _migrate_to_v27,
+    _migrate_to_v28,
 ]
 
 
@@ -901,6 +1169,13 @@ def run_migrations(app) -> None:
     from app.extensions import db
 
     with app.app_context():
+        # Le migrazioni girano SEMPRE col controllo dei riferimenti tra
+        # tabelle spento (ricostruiscono ed eliminano tabelle): lo
+        # riaccende, se è il caso, chi le ha chiamate — vedi
+        # __init__.py::_enable_foreign_keys_if_safe.
+        app.config["SQLITE_FOREIGN_KEYS"] = False
+        db.session.remove()
+
         with db.engine.connect() as probe:
             pending_from = None
             if _table_exists(probe, "schema_meta"):
