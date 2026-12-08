@@ -7,6 +7,10 @@ dentro il container (o nel virtualenv locale).
     flask reset-admin-password <nuova_password>
         Reimposta la password del primo utente amministratore trovato.
 
+    flask backup [--cartella DIR] [--conserva N]
+        Crea un backup COMPLETO (.zip: database + foto + copertine) —
+        pensato per essere lanciato da cron, vedi README.
+
     flask import-notion <percorso_csv> --user-id N [--trip-id M]
         Importa il CSV nel catalogo dell'utente indicato (obbligatorio,
         dato che ogni utente ha un catalogo separato), opzionalmente
@@ -32,6 +36,8 @@ def register_cli(app: Flask) -> None:
             return
         admin.set_password(new_password)
         admin.must_change_password = True
+        admin.failed_login_count = 0
+        admin.last_failed_login_at = None
         db.session.commit()
         click.echo(f'Password di "{admin.username}" reimpostata. Al prossimo login verrà richiesto il cambio.')
 
@@ -67,6 +73,39 @@ def register_cli(app: Flask) -> None:
             click.echo(f"Righe viaggio scritte:  {summary.trip_items_written}")
         for w in summary.warnings:
             click.echo(f"ATTENZIONE: {w}")
+
+    @app.cli.command("backup")
+    @click.option(
+        "--cartella", "target_dir", type=click.Path(file_okay=False), default=None,
+        help="Dove scrivere il file (predefinito: data/backups/).",
+    )
+    @click.option(
+        "--conserva", "keep", type=click.IntRange(min=1), default=None,
+        help="Tiene solo gli N backup programmati più recenti in quella cartella. Senza questa opzione non viene mai cancellato nulla.",
+    )
+    def backup(target_dir, keep):
+        """Crea un backup completo (.zip): database, foto degli oggetti, copertine, catalogo di base."""
+        from pathlib import Path
+
+        from app.backup.archive import create_backup_file
+        from app.config import DATA_DIR
+        from app.utils import db_file_path
+
+        db_path = db_file_path()
+        if db_path is None or not db_path.exists():
+            raise click.ClickException("Nessun database su file in questo ambiente.")
+
+        destination = Path(target_dir) if target_dir else db_path.parent / "backups"
+        created = create_backup_file(destination, db_path, DATA_DIR, app.config.get("APP_VERSION", ""))
+        click.echo(f"Backup creato: {created} ({created.stat().st_size / (1024 * 1024):.1f} MB)")
+
+        if keep is not None:
+            # Solo i file creati da QUESTO comando (valigia-backup-*.zip):
+            # le copie di sicurezza automatiche non vengono mai toccate.
+            scheduled = sorted(destination.glob("valigia-backup-*.zip"), key=lambda f: f.name, reverse=True)
+            for old in scheduled[keep:]:
+                old.unlink()
+                click.echo(f"Rimosso backup più vecchio: {old.name}")
 
     @app.cli.command("list-users")
     def list_users():

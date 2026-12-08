@@ -5,7 +5,7 @@
 <div class="page-header">
   <div>
     <h1><i data-lucide="database-backup" class="icon"></i> Backup e ripristino</h1>
-    <p>Il file esportato contiene TUTTO: utenti, cataloghi, viaggi, valigie. È l'unico file che ti serve per un backup completo.</p>
+    <p>Il backup completo (.zip) contiene TUTTO: utenti, cataloghi, viaggi, valigie, e anche le foto degli oggetti e le copertine caricate. È l'unico file che ti serve.</p>
   </div>
 </div>
 
@@ -21,31 +21,37 @@
   <div class="card">
     <h3 style="font-size:15px; margin-bottom:6px;">Esporta un backup</h3>
     <p class="text-sm text-muted" style="margin-bottom:16px;">
-      Database attuale: {{ size_mb }} MB.
+      Database: {{ size_mb }} MB ·
+      foto oggetti: {{ photos.count }} ({{ photos.size_mb }} MB) ·
+      copertine caricate: {{ covers.count }} ({{ covers.size_mb }} MB).
     </p>
-    <form method="post" action="{{ url_for('backup.export_backup') }}">
+    <form method="post" action="{{ url_for('backup.export_backup') }}" class="flex gap-sm" style="flex-wrap:wrap;">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="btn btn-primary">
-        <i data-lucide="download" class="icon"></i> Scarica backup ora
+      <button type="submit" name="formato" value="completo" class="btn btn-primary">
+        <i data-lucide="download" class="icon"></i> Scarica backup completo (.zip)
+      </button>
+      <button type="submit" name="formato" value="db" class="btn btn-ghost" title="Solo utenti, cataloghi, viaggi e valigie: senza foto e copertine">
+        <i data-lucide="database" class="icon"></i> Solo database (.db)
       </button>
     </form>
     <p class="hint" style="margin-top:14px;">
       Conserva il file scaricato in un posto sicuro (es. Google Drive, iCloud). Per backup automatici periodici,
-      vedi la sezione "Backup automatici" nel README del progetto.
+      vedi la sezione "Backup automatici" nel README del progetto (comando <code>flask backup</code>).
     </p>
   </div>
 
   <div class="card">
     <h3 style="font-size:15px; margin-bottom:6px; color:var(--red);">Ripristina da backup</h3>
     <p class="text-sm text-muted" style="margin-bottom:16px;">
-      Sostituisce TUTTI i dati attuali con quelli del file caricato. Il database attuale viene comunque
-      salvato automaticamente prima, per sicurezza.
+      Sostituisce TUTTI i dati attuali con quelli del file caricato: un backup completo (.zip) oppure un solo
+      database (.db, anche esportato da versioni precedenti — in quel caso foto e copertine restano quelle attuali).
+      I dati attuali vengono comunque messi da parte automaticamente prima, per sicurezza.
     </p>
     <form method="post" action="{{ url_for('backup.restore_backup') }}" enctype="multipart/form-data"
           onsubmit="return confirm('Sei sicuro? Tutti i dati attuali (di tutti gli utenti) verranno sostituiti con quelli del file caricato.');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="form-row" style="margin-bottom:14px;">
-        <input type="file" name="backup_file" accept=".db" required>
+        <input type="file" name="backup_file" accept=".zip,.db" required>
       </div>
       <button type="submit" class="btn btn-danger">
         <i data-lucide="upload" class="icon"></i> Ripristina questo file
@@ -56,8 +62,8 @@
 
 {% if safety_backups %}
 <div class="card mt-lg" style="padding:0;">
-  <div style="padding:18px 22px 0;"><h3 style="font-size:15px;">Copie di sicurezza automatiche</h3>
-    <p class="text-sm text-muted">Create automaticamente prima di ogni ripristino, conservate nella cartella <code>data/backups/</code> sul server.</p>
+  <div style="padding:18px 22px 0;"><h3 style="font-size:15px;">Copie presenti sul server</h3>
+    <p class="text-sm text-muted">Copie di sicurezza create automaticamente prima di ogni ripristino e prima di ogni aggiornamento della struttura del database, più i backup programmati (<code>flask backup</code>). Sono nella cartella <code>data/backups/</code> del server e non vengono mai cancellate da sole: se occupano troppo spazio, elimina a mano le più vecchie.</p>
   </div>
   <table class="simple-table responsive-stack" style="margin-top:8px;">
     <thead><tr><th>File</th><th>Creato</th><th style="text-align:right;">Dimensione</th></tr></thead>

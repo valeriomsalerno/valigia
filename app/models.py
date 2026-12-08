@@ -38,6 +38,8 @@ Cambi principali rispetto alla v2.0:
 from datetime import datetime, date
 
 from flask_login import UserMixin
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 from werkzeug.security import generate_password_hash, check_password_hash
 
 from app.extensions import db
@@ -66,6 +68,26 @@ class User(UserMixin, db.Model):
     active = db.Column(db.Boolean, default=True, nullable=False)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+    # Protezione contro i tentativi ripetuti di indovinare la password
+    # (l'app è raggiungibile da Internet): dopo LOGIN_MAX_FAILURES errori
+    # consecutivi l'accesso a QUESTO utente resta sospeso per un tempo
+    # che cresce ad ogni ulteriore errore — vedi auth/routes.py::login.
+    # Un accesso riuscito azzera il conteggio.
+    failed_login_count = db.Column(db.Integer, default=0, nullable=False)
+    last_failed_login_at = db.Column(db.DateTime, nullable=True)
+
+    LOGIN_MAX_FAILURES = 5
+    LOGIN_LOCK_MAX_MINUTES = 15
+
+    def login_locked_seconds(self) -> int:
+        """Secondi che mancano prima di poter riprovare l'accesso (0 = nessun blocco)."""
+        failures = self.failed_login_count or 0
+        if failures < self.LOGIN_MAX_FAILURES or self.last_failed_login_at is None:
+            return 0
+        lock_minutes = min(2 ** (failures - self.LOGIN_MAX_FAILURES), self.LOGIN_LOCK_MAX_MINUTES)
+        elapsed = (datetime.utcnow() - self.last_failed_login_at).total_seconds()
+        return max(int(lock_minutes * 60 - elapsed), 0)
 
     # Preferenze di visualizzazione del catalogo (colonne Regola
     # quantità/Valigia predefinita/Peso come icona o testo) — personali,
@@ -286,6 +308,13 @@ class Luggage(db.Model):
     notes = db.Column(db.Text, default="", nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     is_public = db.Column(db.Boolean, default=False, nullable=False)
+    # Vera per una valigia "eliminata" dall'utente ma ancora usata in
+    # almeno un viaggio CONCLUSO (congelato, vedi Trip.frozen_at): la
+    # riga resta nel database solo per non far sparire quello storico,
+    # ma non compare più da nessuna parte nell'uso normale (elenco
+    # Valigie, scelta per un viaggio, Home, catalogo pubblico) — vedi
+    # luggage/routes.py::delete_luggage.
+    archived = db.Column(db.Boolean, default=False, nullable=False)
 
     owner = db.relationship("User")
 
@@ -397,9 +426,14 @@ class Item(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
     owner = db.relationship("User")
-    trip_items = db.relationship(
-        "TripItem", back_populates="item", cascade="all, delete-orphan"
-    )
+    # NESSUNA cascata di eliminazione qui (a differenza di prima): se
+    # elimini un oggetto, le sue righe nei viaggi ANCORA APERTI vengono
+    # eliminate, ma quelle nei viaggi CONCLUSI (congelati) restano, con
+    # la propria istantanea di nome/categoria/peso — vedi
+    # _protect_frozen_history in fondo a questo file, che se ne occupa
+    # per QUALUNQUE percorso di eliminazione (route, cascata da
+    # categoria, codice futuro).
+    trip_items = db.relationship("TripItem", back_populates="item")
     variants = db.relationship(
         "ItemVariant", back_populates="item", cascade="all, delete-orphan",
         order_by="ItemVariant.sort_order",
@@ -440,9 +474,10 @@ class ItemVariant(db.Model):
     has_photo = db.Column(db.Boolean, default=False, nullable=False)
 
     item = db.relationship("Item", back_populates="variants")
-    trip_quantities = db.relationship(
-        "TripItemVariantQty", back_populates="item_variant", cascade="all, delete-orphan"
-    )
+    # Come Item.trip_items: nessuna cascata cieca, ci pensa
+    # _protect_frozen_history (righe dei viaggi aperti eliminate, quelle
+    # dei viaggi conclusi conservate con la propria istantanea).
+    trip_quantities = db.relationship("TripItemVariantQty", back_populates="item_variant")
 
     def __repr__(self):
         return f"<ItemVariant {self.description} (oggetto {self.item_id})>"
@@ -476,6 +511,16 @@ class Trip(db.Model):
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
+    # Impostato quando il viaggio è CONCLUSO (data di ritorno passata):
+    # da quel momento la lista è "congelata" — ogni riga conserva
+    # un'istantanea di nome, categoria e peso dell'oggetto com'erano in
+    # quel momento, e il catalogo può cambiare liberamente (oggetti
+    # rinominati, spostati, eliminati, aggiunti) senza che questo viaggio
+    # ne risenta. Vedi app/utils.py::freeze_due_trips (chi lo imposta) e
+    # trips/routes.py::edit (spostare il ritorno a oggi o più avanti lo
+    # riapre). None = viaggio ancora "vivo".
+    frozen_at = db.Column(db.DateTime, nullable=True)
+
     owner = db.relationship("User")
     trip_luggages = db.relationship(
         "TripLuggage", back_populates="trip", cascade="all, delete-orphan",
@@ -508,6 +553,14 @@ class Trip(db.Model):
     @property
     def days_to_departure(self) -> int:
         return (self.start_date - date.today()).days
+
+    @property
+    def is_frozen(self) -> bool:
+        return self.frozen_at is not None
+
+    def collaborator_ids(self) -> set[int]:
+        """Id del proprietario + di chi ha OGGI accesso al viaggio (non di chi l'ha avuto in passato)."""
+        return {self.owner_id} | {s.user_id for s in self.shares}
 
     def is_accessible_by(self, user: "User") -> bool:
         if user.id == self.owner_id:
@@ -633,8 +686,22 @@ class TripItem(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     trip_id = db.Column(db.Integer, db.ForeignKey("trips.id"), nullable=False)
-    item_id = db.Column(db.Integer, db.ForeignKey("items.id"), nullable=False)
+    # Nullable: in un viaggio CONCLUSO la riga sopravvive all'eliminazione
+    # del suo oggetto di catalogo (resta l'istantanea qui sotto).
+    item_id = db.Column(db.Integer, db.ForeignKey("items.id"), nullable=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+
+    # Istantanea dell'oggetto, scritta quando il viaggio viene congelato
+    # (Trip.frozen_at). Mai letta direttamente da template/route: si
+    # passa SEMPRE dalle proprietà display_* più sotto, che scelgono da
+    # sole tra il catalogo vivo e l'istantanea.
+    snap_name = db.Column(db.String(150), nullable=True)
+    snap_category_name = db.Column(db.String(120), nullable=True)
+    snap_category_color = db.Column(db.String(7), nullable=True)
+    snap_category_icon = db.Column(db.String(40), nullable=True)
+    snap_category_sort = db.Column(db.Integer, nullable=True)
+    snap_weight_grams = db.Column(db.Float, nullable=True)
+    snap_icon = db.Column(db.String(40), nullable=True)
 
     conservato = db.Column(db.Boolean, default=False, nullable=False)  # non più usato per lo stato (ora automatico), conservato solo per compatibilità dati storici
 
@@ -678,6 +745,101 @@ class TripItem(db.Model):
     variant_quantities = db.relationship(
         "TripItemVariantQty", back_populates="trip_item", cascade="all, delete-orphan"
     )
+
+    # ------------------------------------------------------------------
+    # Catalogo vivo o istantanea? Tutto il resto dell'app (template,
+    # route, statistiche) legge nome/categoria/peso SOLO da qui.
+    # ------------------------------------------------------------------
+    @property
+    def is_frozen(self) -> bool:
+        return self.trip is not None and self.trip.frozen_at is not None
+
+    @property
+    def uses_snapshot(self) -> bool:
+        """Vero se va mostrata l'istantanea: oggetto eliminato dal catalogo, oppure viaggio congelato."""
+        if self.item is None:
+            return True
+        return self.is_frozen and self.snap_name is not None
+
+    def take_snapshot(self) -> None:
+        """Copia sulla riga nome, categoria e peso ATTUALI dell'oggetto (nulla da fare se non esiste più)."""
+        item = self.item
+        if item is None:
+            return
+        self.snap_name = item.name
+        self.snap_weight_grams = item.weight_grams
+        self.snap_icon = item.icon
+        if item.category is not None:
+            self.snap_category_name = item.category.name
+            self.snap_category_color = item.category.color
+            self.snap_category_icon = item.category.icon
+            self.snap_category_sort = item.category.sort_order
+
+    @property
+    def display_name(self) -> str:
+        if self.uses_snapshot:
+            return self.snap_name or "(oggetto eliminato)"
+        return self.item.name
+
+    @property
+    def display_weight_grams(self):
+        return self.snap_weight_grams if self.uses_snapshot else self.item.weight_grams
+
+    @property
+    def display_icon(self):
+        return self.snap_icon if self.uses_snapshot else self.item.icon
+
+    @property
+    def display_category_name(self) -> str:
+        if self.uses_snapshot:
+            return self.snap_category_name or "Senza categoria"
+        return self.item.category.name
+
+    @property
+    def display_category_color(self) -> str:
+        if self.uses_snapshot:
+            return self.snap_category_color or "#8C6D46"
+        return self.item.category.color
+
+    @property
+    def display_category_icon(self) -> str:
+        if self.uses_snapshot:
+            return self.snap_category_icon or "shapes"
+        return self.item.category.icon
+
+    @property
+    def has_variants(self) -> bool:
+        """
+        Vero se questa riga si ragiona "per modello". In un viaggio
+        congelato (o senza più oggetto di catalogo) conta solo ciò che
+        era stato effettivamente messo in valigia allora: aggiungere
+        DOPO dei modelli all'oggetto non deve cambiare come si legge un
+        viaggio già concluso.
+        """
+        if self.item is None or self.is_frozen:
+            return len(self.variant_quantities) > 0
+        return self.item.has_variants
+
+    def variant_summary(self) -> list[dict]:
+        """
+        Un elemento per modello — descrizione, peso unitario, quantità
+        totale su tutte le valigie — per il pannello di dettaglio. Con
+        il catalogo vivo elenca TUTTI i modelli dell'oggetto (anche a
+        zero); con l'istantanea, solo quelli registrati in questo viaggio.
+        """
+        if self.item is not None and not self.is_frozen:
+            return [
+                {"description": v.description, "weight_grams": v.weight_grams, "quantity": self.qty_for_variant(v.id)}
+                for v in self.item.variants
+            ]
+        merged: dict = {}
+        for vq in self.variant_quantities:
+            key = vq.item_variant_id if vq.item_variant_id is not None else f"snap:{vq.display_description}"
+            row = merged.setdefault(
+                key, {"description": vq.display_description, "weight_grams": vq.display_weight_grams, "quantity": 0}
+            )
+            row["quantity"] += vq.quantity
+        return list(merged.values())
 
     @property
     def total_qty(self) -> int:
@@ -725,7 +887,7 @@ class TripItem(db.Model):
         finestra di scelta del modello invece di incrementare
         direttamente (vedi static/js/dashboard.js::initVariantModal).
         """
-        if self.item.has_variants:
+        if self.has_variants:
             return sum(
                 vq.quantity for vq in self.variant_quantities if vq.trip_luggage_id == trip_luggage_id
             )
@@ -741,7 +903,9 @@ class TripItem(db.Model):
         già una quantità > 0: usato per mostrare un avviso, MAI per
         bloccare o correggere automaticamente la scelta dell'utente.
         """
-        if not self.item.default_luggage_type:
+        # In un viaggio concluso l'avviso non serve più a nulla (non c'è
+        # più niente da spostare), e l'oggetto potrebbe non esistere più.
+        if self.item is None or self.is_frozen or not self.item.default_luggage_type:
             return False
         for q in self.quantities:
             if q.trip_luggage_id == trip_luggage_id and q.quantity > 0:
@@ -838,13 +1002,42 @@ class TripItemVariantQty(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     trip_item_id = db.Column(db.Integer, db.ForeignKey("trip_items.id"), nullable=False)
-    item_variant_id = db.Column(db.Integer, db.ForeignKey("item_variants.id"), nullable=False)
+    # Nullable per lo stesso motivo di TripItem.item_id: in un viaggio
+    # concluso la riga sopravvive all'eliminazione del modello.
+    item_variant_id = db.Column(db.Integer, db.ForeignKey("item_variants.id"), nullable=True)
     trip_luggage_id = db.Column(db.Integer, db.ForeignKey("trip_luggage.id"), nullable=False)
     quantity = db.Column(db.Integer, default=0, nullable=False)
+
+    # Istantanea del modello (vedi TripItem.snap_*): scritta al
+    # congelamento del viaggio, letta solo tramite display_*.
+    snap_description = db.Column(db.String(200), nullable=True)
+    snap_weight_grams = db.Column(db.Float, nullable=True)
 
     trip_item = db.relationship("TripItem", back_populates="variant_quantities")
     trip_luggage = db.relationship("TripLuggage", back_populates="variant_quantities")
     item_variant = db.relationship("ItemVariant", back_populates="trip_quantities")
+
+    @property
+    def uses_snapshot(self) -> bool:
+        if self.item_variant is None:
+            return True
+        return self.trip_item is not None and self.trip_item.is_frozen and self.snap_description is not None
+
+    def take_snapshot(self) -> None:
+        if self.item_variant is None:
+            return
+        self.snap_description = self.item_variant.description
+        self.snap_weight_grams = self.item_variant.weight_grams
+
+    @property
+    def display_description(self) -> str:
+        if self.uses_snapshot:
+            return self.snap_description or "(modello eliminato)"
+        return self.item_variant.description
+
+    @property
+    def display_weight_grams(self):
+        return self.snap_weight_grams if self.uses_snapshot else self.item_variant.weight_grams
 
     def __repr__(self):
         return f"<TripItemVariantQty item={self.trip_item_id} variant={self.item_variant_id} qty={self.quantity}>"
@@ -862,3 +1055,48 @@ class SchemaMeta(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     schema_version = db.Column(db.Integer, default=0, nullable=False)
+
+
+# ---------------------------------------------------------------------------
+# Storico dei viaggi conclusi: sopravvive alle eliminazioni dal catalogo
+# ---------------------------------------------------------------------------
+@event.listens_for(Session, "before_flush")
+def _protect_frozen_history(session, flush_context, instances):
+    """
+    Quando un oggetto (Item) o un modello (ItemVariant) sta per essere
+    eliminato — da QUALUNQUE punto del codice, anche per cascata — decide
+    riga per riga cosa farne nei viaggi:
+
+      - viaggio ancora APERTO: la riga viene eliminata insieme
+        all'oggetto, come è sempre stato;
+      - viaggio CONCLUSO (congelato): la riga resta, staccata
+        dall'oggetto, con la propria istantanea di nome/categoria/peso.
+
+    Sta qui, come regola del modello, invece che in una singola route:
+    un'eliminazione aggiunta in futuro altrove non può "dimenticarsi" di
+    rispettare lo storico.
+    """
+    for obj in list(session.deleted):
+        if isinstance(obj, Item):
+            for ti in list(obj.trip_items):
+                if ti in session.deleted:
+                    continue
+                if ti.is_frozen:
+                    if ti.snap_name is None:
+                        ti.take_snapshot()
+                    for vq in ti.variant_quantities:
+                        if vq.snap_description is None:
+                            vq.take_snapshot()
+                    ti.item = None
+                else:
+                    session.delete(ti)
+        elif isinstance(obj, ItemVariant):
+            for vq in list(obj.trip_quantities):
+                if vq in session.deleted:
+                    continue
+                if vq.trip_item is not None and vq.trip_item.is_frozen:
+                    if vq.snap_description is None:
+                        vq.take_snapshot()
+                    vq.item_variant = None
+                else:
+                    session.delete(vq)

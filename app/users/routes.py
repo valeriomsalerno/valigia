@@ -8,7 +8,7 @@ qualunque utente, se stesso incluso) sia da ciascun utente per il
 proprio profilo (link "Profilo" nel menu utente).
 """
 
-from flask import Blueprint, render_template, redirect, url_for, flash, request, abort
+from flask import Blueprint, render_template, redirect, url_for, flash, request, abort, current_app
 from flask_login import login_required, current_user
 
 from app.extensions import db
@@ -108,12 +108,17 @@ def toggle_active(user_id):
 def reset_password(user_id):
     user = User.query.get_or_404(user_id)
     new_password = request.form.get("new_password", "").strip()
-    if len(new_password) < 4:
-        flash("La nuova password deve avere almeno 4 caratteri.", "error")
+    min_length = current_app.config["PASSWORD_MIN_LENGTH"]
+    if len(new_password) < min_length:
+        flash(f"La nuova password deve avere almeno {min_length} caratteri.", "error")
         return redirect(url_for("users.list_users"))
 
     user.set_password(new_password)
     user.must_change_password = True
+    # Sblocca anche un eventuale blocco per troppi tentativi falliti:
+    # è il modo in cui l'amministratore rimette in pista chi è rimasto fuori.
+    user.failed_login_count = 0
+    user.last_failed_login_at = None
     db.session.commit()
     flash(f'Password di "{user.username}" reimpostata: dovrà cambiarla al prossimo accesso.', "success")
     return redirect(url_for("users.list_users"))

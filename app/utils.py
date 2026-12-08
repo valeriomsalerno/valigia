@@ -15,9 +15,12 @@ import re
 import urllib.request
 import urllib.parse
 import urllib.error
+from datetime import date, datetime
 from pathlib import Path
 
 from flask import current_app
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.extensions import db
 from app.models import (
@@ -97,6 +100,26 @@ def compute_auto_quantity(item: Item, trip: Trip) -> int:
     return 0  # MANUAL
 
 
+def trip_luggages_loaded(trip: Trip) -> list[TripLuggage]:
+    """
+    Tutte le valigie attive del viaggio, già complete di valigia fisica
+    e condivisioni (due query in tutto, invece di una per ogni valigia).
+    Esclude le righe "orfane" (valigia fisica inesistente — vedi sotto)
+    e quelle di chi NON è più collaboratore del viaggio: quando una
+    condivisione viene rimossa i dati dell'ex collaboratore restano nel
+    database (tornano visibili se il viaggio gli viene ricondiviso), ma
+    nel frattempo non devono comparire a nessuno.
+    """
+    collaborator_ids = trip.collaborator_ids()
+    rows = (
+        TripLuggage.query.filter_by(trip_id=trip.id)
+        .options(joinedload(TripLuggage.luggage), selectinload(TripLuggage.shares))
+        .order_by(TripLuggage.sort_order)
+        .all()
+    )
+    return [tl for tl in rows if tl.luggage is not None and tl.user_id in collaborator_ids]
+
+
 def user_trip_luggages(trip: Trip, user: User) -> list[TripLuggage]:
     """
     Le valigie utilizzabili da `user` in questo viaggio: le PROPRIE
@@ -115,10 +138,7 @@ def user_trip_luggages(trip: Trip, user: User) -> list[TripLuggage]:
     orfani), ma questo controllo resta comunque utile come ulteriore
     rete di sicurezza.
     """
-    usable = [
-        tl for tl in trip.trip_luggages
-        if tl.luggage is not None and tl.is_usable_by(user.id)
-    ]
+    usable = [tl for tl in trip_luggages_loaded(trip) if tl.is_usable_by(user.id)]
     return sorted(usable, key=lambda tl: (LuggageType.sort_key(tl.luggage.tipologia), tl.sort_order))
 
 
@@ -166,10 +186,19 @@ def sync_trip_items(trip: Trip, user: User, copy_from_trip: Trip | None = None) 
     quantità da un viaggio precedente, che restano quelle scelte a mano
     dall'utente in quel viaggio.
     """
+    # Un viaggio CONCLUSO è congelato: il catalogo può crescere quanto
+    # vuole, lì dentro non entra più niente (bug reale: un oggetto
+    # creato oggi compariva anche nei viaggi di mesi fa, come "da
+    # preparare", falsandone le percentuali).
+    if trip.is_frozen:
+        return
+
     existing_item_ids = {
         ti.item_id for ti in TripItem.query.filter_by(trip_id=trip.id, user_id=user.id).all()
     }
     active_items = Item.query.filter_by(owner_id=user.id, archived=False).all()
+    if all(item.id in existing_item_ids for item in active_items):
+        return  # caso di gran lunga più comune: niente da aggiungere, niente da scrivere
     user_luggages = user_trip_luggages(trip, user)
 
     prev_data = {}
@@ -184,28 +213,37 @@ def sync_trip_items(trip: Trip, user: User, copy_from_trip: Trip | None = None) 
                 "qty_by_luggage_id": qty_by_luggage_id,
             }
 
-    for item in active_items:
-        if item.id in existing_item_ids:
-            continue
+    try:
+        for item in active_items:
+            if item.id in existing_item_ids:
+                continue
 
-        ti = TripItem(trip_id=trip.id, item_id=item.id, user_id=user.id, sort_order=item.sort_order)
-        prev = prev_data.get(item.id)
+            ti = TripItem(trip_id=trip.id, item_id=item.id, user_id=user.id, sort_order=item.sort_order)
+            prev = prev_data.get(item.id)
 
-        if prev is not None:
-            ti.missing_qty = prev["missing_qty"]
-            ti.note = prev["note"]
-            ti.target_qty = prev["target_qty"]
-        elif item.quantity_rule != QuantityRule.MANUAL:
-            ti.target_qty = compute_auto_quantity(item, trip)
+            if prev is not None:
+                ti.missing_qty = prev["missing_qty"]
+                ti.note = prev["note"]
+                ti.target_qty = prev["target_qty"]
+            elif item.quantity_rule != QuantityRule.MANUAL:
+                ti.target_qty = compute_auto_quantity(item, trip)
 
-        db.session.add(ti)
-        db.session.flush()
+            db.session.add(ti)
+            db.session.flush()
 
-        for tl in user_luggages:
-            qty = prev["qty_by_luggage_id"].get(tl.luggage_id, 0) if prev is not None else 0
-            db.session.add(TripItemQty(trip_item_id=ti.id, trip_luggage_id=tl.id, quantity=qty))
+            for tl in user_luggages:
+                qty = prev["qty_by_luggage_id"].get(tl.luggage_id, 0) if prev is not None else 0
+                db.session.add(TripItemQty(trip_item_id=ti.id, trip_luggage_id=tl.id, quantity=qty))
 
-    db.session.commit()
+        db.session.commit()
+    except IntegrityError:
+        # Due richieste aprono lo stesso viaggio nello stesso istante
+        # (es. il precaricamento offline + un tocco dell'utente) e
+        # provano entrambe ad aggiungere lo stesso oggetto nuovo: la
+        # seconda trova già la riga creata dalla prima (vincolo
+        # uq_trip_item). Non è un errore: il lavoro è già stato fatto
+        # dall'altra richiesta, questa lascia perdere la propria copia.
+        db.session.rollback()
 
 
 def recompute_automatic_quantities(trip: Trip, user: User) -> int:
@@ -216,6 +254,8 @@ def recompute_automatic_quantities(trip: Trip, user: User) -> int:
     dall'utente — vedi la nota in sync_trip_items.
     """
     updated = 0
+    if trip.is_frozen:
+        return 0
 
     trip_items = (
         TripItem.query.filter_by(trip_id=trip.id, user_id=user.id)
@@ -259,6 +299,9 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
     di TripItem). Ritorna un dizionario di conteggi per il messaggio di
     conferma mostrato all'utente.
     """
+    if trip.is_frozen:
+        return {"added": 0, "removed": 0, "reordered": 0}
+
     ids_before = {
         ti.item_id for ti in TripItem.query.filter_by(trip_id=trip.id, user_id=user.id).all()
     }
@@ -273,6 +316,10 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
     removed = 0
     still_present = []
     for ti in trip_items:
+        if ti.item is None:
+            # Riga rimasta da quando il viaggio era concluso (oggetto poi
+            # eliminato dal catalogo): è storico, non si tocca.
+            continue
         if ti.item.archived:
             db.session.delete(ti)
             removed += 1
@@ -297,12 +344,17 @@ def ensure_default_trip_luggages(trip: Trip, user: User) -> None:
     proprietario) sia, in modo pigro, la prima volta che un collaboratore
     apre un viaggio condiviso.
     """
+    if trip.is_frozen:
+        return
     already_active_ids = {tl.luggage_id for tl in trip.trip_luggages if tl.user_id == user.id}
-    defaults = Luggage.query.filter_by(owner_id=user.id, is_default_for_new_trip=True).all()
+    if already_active_ids:
+        # Come dice il nome: solo se non ne ha ANCORA nessuna. (Prima le
+        # valigie predefinite venivano ri-aggiunte ad ogni apertura del
+        # viaggio, anche dopo averle tolte a mano.)
+        return
+    defaults = Luggage.query.filter_by(owner_id=user.id, is_default_for_new_trip=True, archived=False).all()
     sort_order = len(trip.trip_luggages)
     for lug in defaults:
-        if lug.id in already_active_ids:
-            continue
         db.session.add(TripLuggage(trip_id=trip.id, luggage_id=lug.id, user_id=user.id, sort_order=sort_order))
         sort_order += 1
     if defaults:
@@ -325,7 +377,7 @@ def provision_new_user_defaults(user: User) -> None:
 
     import_base_catalog_for_user(user)
 
-    if Luggage.query.filter_by(owner_id=user.id).count() == 0:
+    if Luggage.query.filter_by(owner_id=user.id, archived=False).count() == 0:
         db.session.add_all([
             Luggage(owner_id=user.id, name="Valigia da stiva", tipologia=LuggageType.STIVA,
                     is_default_for_new_trip=True),
@@ -349,57 +401,74 @@ def accessible_trips_query(user: User):
 # Statistiche personali per un viaggio (chi guarda vede il PROPRIO stato)
 # ---------------------------------------------------------------------------
 def trip_stats(trip: Trip, user: User) -> dict:
-    trip_items = TripItem.query.filter_by(trip_id=trip.id, user_id=user.id).all()
+    """
+    Numeri della carta d'imbarco per `user`. Costa un numero FISSO di
+    query (una manciata), qualunque sia il numero di oggetti: prima ne
+    faceva alcune per ogni riga, e veniva chiamata per ogni viaggio in
+    Home/Viaggi e ad ogni tocco su uno stepper (misurato: ~2.000 query
+    per aprire la Home con 8 viaggi da 117 oggetti).
+    """
+    trip_items = (
+        TripItem.query.filter_by(trip_id=trip.id, user_id=user.id)
+        .options(selectinload(TripItem.quantities), selectinload(TripItem.variant_quantities))
+        .all()
+    )
 
     totale = len(trip_items)
-    conservati = sum(1 for ti in trip_items if ti.status == "conservato")
-    da_comprare = sum(1 for ti in trip_items if ti.status == "da_comprare")
-    da_preparare = sum(1 for ti in trip_items if ti.status == "da_preparare")
-    non_necessari = sum(1 for ti in trip_items if ti.status == "non_necessario")
+    statuses = [ti.status for ti in trip_items]
+    conservati = statuses.count("conservato")
+    da_comprare = statuses.count("da_comprare")
+    da_preparare = statuses.count("da_preparare")
+    non_necessari = statuses.count("non_necessario")
     unita_mancanti = sum(ti.missing_qty for ti in trip_items)
 
     necessari = totale - non_necessari
     percentuale_pronta = round((conservati / necessari) * 100) if necessari else 0
 
-    luggages = []
-    for tl in user_trip_luggages(trip, user):
-        # Somma GREZZA di quanto è fisicamente nella valigia, indipendentemente
-        # dallo stato dell'oggetto: da quando la distribuzione tra le
-        # valigie è sempre manuale (mai pre-compilata dall'automazione),
-        # ogni quantità > 0 qui rappresenta davvero qualcosa di fisicamente
-        # smistato in quella valigia. Filtrare per stato="conservato" (come
-        # in versioni precedenti) sottostimava il totale per qualunque
-        # oggetto non ancora al proprio obiettivo — bug reale, vedi CHANGELOG.
+    my_luggages = user_trip_luggages(trip, user)
+    luggage_ids = [tl.id for tl in my_luggages]
+    collaborator_ids = trip.collaborator_ids()
+    packed_qty = {tl_id: 0 for tl_id in luggage_ids}
+    content_grams = {tl_id: 0.0 for tl_id in luggage_ids}
+
+    if luggage_ids:
+        # Somma GREZZA di quanto è fisicamente in ciascuna valigia,
+        # indipendentemente dallo stato dell'oggetto: da quando la
+        # distribuzione tra le valigie è sempre manuale, ogni quantità
+        # > 0 rappresenta davvero qualcosa di smistato lì dentro.
         #
-        # Se la valigia è CONDIVISA, il contenuto va sommato su TUTTI gli
-        # utenti che ci hanno messo qualcosa dentro (non solo `user`):
-        # interroghiamo quindi TUTTE le righe TripItemQty per questa
-        # valigia sul viaggio, indipendentemente da chi possiede il
-        # TripItem collegato.
+        # Se la valigia è CONDIVISA, il contenuto somma TUTTI gli utenti
+        # che ci hanno messo qualcosa (non solo `user`) — ma solo chi è
+        # ANCORA collaboratore del viaggio: le cose di un ex
+        # collaboratore restano nel database, non nel peso.
         qty_rows = (
-            TripItemQty.query.filter_by(trip_luggage_id=tl.id)
-            .join(TripItem)
-            .filter(TripItem.trip_id == trip.id)
+            TripItemQty.query.filter(TripItemQty.trip_luggage_id.in_(luggage_ids), TripItemQty.quantity > 0)
+            .join(TripItem, TripItemQty.trip_item_id == TripItem.id)
+            .filter(TripItem.trip_id == trip.id, TripItem.user_id.in_(collaborator_ids))
+            .options(joinedload(TripItemQty.trip_item).joinedload(TripItem.item))
             .all()
         )
-        packed_qty = sum(q.quantity for q in qty_rows)
-        content_grams = sum((q.trip_item.item.weight_grams or 0) * q.quantity for q in qty_rows)
+        for q in qty_rows:
+            packed_qty[q.trip_luggage_id] += q.quantity
+            content_grams[q.trip_luggage_id] += (q.trip_item.display_weight_grams or 0) * q.quantity
 
-        # Oggetti con MODELLI (Item.has_variants): il peso di ciascun
-        # modello si somma qui, con lo stesso criterio (per valigia,
-        # su tutti gli utenti se condivisa) — senza questo, il peso dei
-        # modelli non compariva MAI nella carta d'imbarco (bug reale
-        # segnalato), perché prima non erano nemmeno legati a una
-        # valigia specifica.
-        variant_qty_rows = (
-            TripItemVariantQty.query.filter_by(trip_luggage_id=tl.id)
-            .join(TripItem)
-            .filter(TripItem.trip_id == trip.id)
+        # Oggetti con MODELLI: il peso di ciascun modello si somma con
+        # lo stesso criterio (per valigia, su tutti i collaboratori).
+        variant_rows = (
+            TripItemVariantQty.query.filter(
+                TripItemVariantQty.trip_luggage_id.in_(luggage_ids), TripItemVariantQty.quantity > 0
+            )
+            .join(TripItem, TripItemVariantQty.trip_item_id == TripItem.id)
+            .filter(TripItem.trip_id == trip.id, TripItem.user_id.in_(collaborator_ids))
+            .options(joinedload(TripItemVariantQty.trip_item), joinedload(TripItemVariantQty.item_variant))
             .all()
         )
-        packed_qty += sum(vq.quantity for vq in variant_qty_rows)
-        content_grams += sum((vq.item_variant.weight_grams or 0) * vq.quantity for vq in variant_qty_rows)
+        for vq in variant_rows:
+            packed_qty[vq.trip_luggage_id] += vq.quantity
+            content_grams[vq.trip_luggage_id] += (vq.display_weight_grams or 0) * vq.quantity
 
+    luggages = []
+    for tl in my_luggages:
         empty_grams = (tl.luggage.weight_kg or 0) * 1000
         luggages.append({
             "trip_luggage_id": tl.id,
@@ -407,9 +476,9 @@ def trip_stats(trip: Trip, user: User) -> dict:
             "name": tl.luggage.display_name,
             "tipologia": tl.luggage.tipologia,
             "tipologia_label": LuggageType.LABELS.get(tl.luggage.tipologia, tl.luggage.tipologia),
-            "packed_qty": packed_qty,
-            "content_weight_grams": content_grams,
-            "total_weight_grams": content_grams + empty_grams,
+            "packed_qty": packed_qty[tl.id],
+            "content_weight_grams": content_grams[tl.id],
+            "total_weight_grams": content_grams[tl.id] + empty_grams,
             "is_shared": tl.is_shared,
             "is_mine": tl.user_id == user.id,
         })
@@ -441,28 +510,115 @@ STATUS_LABELS = {
 def trip_shopping_summary(trip: Trip) -> list[dict]:
     """
     Tutti gli oggetti a cui manca qualcosa in questo viaggio (di
-    QUALUNQUE collaboratore), raggruppati per chi è assegnato
+    QUALUNQUE collaboratore ATTUALE), raggruppati per chi è assegnato
     all'acquisto (o, se non riassegnato, per chi l'ha segnalato). Un
     sotto-pannello per ciascun collaboratore del viaggio, nell'ordine
     proprietario -> condivisi.
-    """
-    rows = (
-        TripItem.query.filter(TripItem.trip_id == trip.id, TripItem.missing_qty > 0)
-        .join(Item)
-        .all()
-    )
 
+    Le righe di chi NON è più collaboratore sono escluse: restano nel
+    database (decisione esplicita: se il viaggio gli viene ricondiviso
+    ritrova tutto), ma non devono finire nella lista di qualcun altro
+    (bug reale: comparivano sotto il nome del proprietario).
+    """
     collaborators = trip.collaborators()
     by_buyer = {u.id: {"user": u, "missing_items": []} for u in collaborators}
     valid_ids = set(by_buyer.keys())
 
+    rows = (
+        TripItem.query.filter(
+            TripItem.trip_id == trip.id, TripItem.missing_qty > 0, TripItem.user_id.in_(valid_ids)
+        )
+        .options(
+            joinedload(TripItem.item).joinedload(Item.category),
+            joinedload(TripItem.user),
+            selectinload(TripItem.quantities),
+            selectinload(TripItem.variant_quantities),
+        )
+        .all()
+    )
+    rows.sort(key=lambda ti: ti.display_name.lower())
+
     for ti in rows:
         buyer_id = ti.assigned_buyer_id if ti.assigned_buyer_id in valid_ids else ti.user_id
-        if buyer_id not in by_buyer:
-            buyer_id = trip.owner_id
         by_buyer[buyer_id]["missing_items"].append(ti)
 
     return [by_buyer[u.id] for u in collaborators]
+
+
+def _missing_rows_of_current_collaborators():
+    """Filtro SQL: righe "da comprare" il cui autore è ANCORA collaboratore del proprio viaggio."""
+    still_shared = (
+        db.session.query(TripShare.id)
+        .filter(TripShare.trip_id == TripItem.trip_id, TripShare.user_id == TripItem.user_id)
+        .exists()
+    )
+    return (
+        TripItem.query.join(Trip, TripItem.trip_id == Trip.id)
+        .filter(TripItem.missing_qty > 0, db.or_(TripItem.user_id == Trip.owner_id, still_shared))
+    )
+
+
+def shopping_badge_counts(user: User, trip: Trip | None = None) -> dict:
+    """
+    I due numeri dei pallini rossi, calcolati con la STESSA regola sia
+    al caricamento della pagina sia negli aggiornamenti via JS (bug
+    reale: il server mostrava un totale, poi il JS lo sovrascriveva con
+    un numero diverso — "i miei oggetti da comprare in questo viaggio"):
+
+      spesa_totale  -> menu in alto: oggetti da comprare in TUTTI i
+                       viaggi accessibili a `user`, di tutti i collaboratori
+      spesa_viaggio -> scheda "Lista della spesa" di `trip` (se indicato)
+    """
+    trip_ids = [t_id for (t_id,) in accessible_trips_query(user).with_entities(Trip.id).all()]
+    totale = 0
+    if trip_ids:
+        totale = _missing_rows_of_current_collaborators().filter(TripItem.trip_id.in_(trip_ids)).count()
+    counts = {"spesa_totale": totale}
+    if trip is not None:
+        counts["spesa_viaggio"] = (
+            _missing_rows_of_current_collaborators().filter(TripItem.trip_id == trip.id).count()
+        )
+    return counts
+
+
+# ---------------------------------------------------------------------------
+# Viaggi conclusi: congelamento della lista
+# ---------------------------------------------------------------------------
+def freeze_trip(trip: Trip) -> None:
+    """
+    Scrive su ogni riga del viaggio (di TUTTI i collaboratori)
+    l'istantanea dell'oggetto/modello com'è adesso, e marca il viaggio
+    come congelato. Non fa commit: lo fa chi chiama.
+    """
+    rows = (
+        TripItem.query.filter_by(trip_id=trip.id)
+        .options(
+            joinedload(TripItem.item).joinedload(Item.category),
+            selectinload(TripItem.variant_quantities).joinedload(TripItemVariantQty.item_variant),
+        )
+        .all()
+    )
+    for ti in rows:
+        ti.take_snapshot()
+        for vq in ti.variant_quantities:
+            vq.take_snapshot()
+    trip.frozen_at = datetime.utcnow()
+
+
+def freeze_due_trips() -> int:
+    """
+    Congela i viaggi la cui data di ritorno è passata e che non lo sono
+    ancora. Chiamata all'inizio di OGNI richiesta (vedi
+    app/__init__.py::_register_freeze_guard): costa una sola query
+    quando non c'è nulla da fare, e garantisce che l'istantanea venga
+    presa PRIMA che la richiesta in corso possa modificare il catalogo.
+    """
+    due = Trip.query.filter(Trip.frozen_at.is_(None), Trip.end_date < date.today()).all()
+    for trip in due:
+        freeze_trip(trip)
+    if due:
+        db.session.commit()
+    return len(due)
 
 
 # ---------------------------------------------------------------------------
@@ -473,7 +629,10 @@ _HEADERS = {"User-Agent": "ValigiaApp/2.1 (self-hosted personal travel packing a
 
 
 def _split_destination_candidates(destination: str) -> list[str]:
-    parts = re.split(r"\s*(?:,|e |and |et |&)\s*", destination, flags=re.IGNORECASE)
+    # "e"/"and"/"et" separano due mete SOLO come parole a sé (spazi su
+    # entrambi i lati): prima bastava una "e" a fine parola, e "Rio de
+    # Janeiro" veniva cercata come "Rio d", "Grand Canyon" come "Gr".
+    parts = re.split(r"\s*[,&]\s*|\s+(?:e|and|et)\s+", destination, flags=re.IGNORECASE)
     parts = [p.strip() for p in parts if p.strip()]
     candidates = []
     if parts:

@@ -48,7 +48,10 @@ def index():
         "categorie": Category.query.filter_by(owner_id=current_user.id).count(),
         "oggetti": Item.query.filter_by(owner_id=current_user.id, archived=False).count(),
     }
-    luggage_list = Luggage.query.filter_by(owner_id=current_user.id).order_by(Luggage.brand, Luggage.name).all()
+    luggage_list = (
+        Luggage.query.filter_by(owner_id=current_user.id, archived=False)
+        .order_by(Luggage.brand, Luggage.name).all()
+    )
 
     return render_template(
         "dashboard/index.html",

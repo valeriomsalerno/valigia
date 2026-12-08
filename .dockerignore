@@ -1,0 +1,41 @@
+# =============================================================================
+# .dockerignore — cosa NON entra nell'immagine Docker (vedi "COPY . ." nel
+# Dockerfile). Senza questo file veniva copiato TUTTO il contenuto della
+# cartella del progetto, compresi:
+#   - .env          -> i segreti finivano dentro l'immagine (e in chiunque
+#                      la riceva o ne legga gli strati);
+#   - data/         -> una copia del database e delle foto "congelata"
+#                      nell'immagine ad ogni build (inutile: la cartella
+#                      vera viene montata come volume da docker-compose.yml);
+#   - .git/         -> tutta la cronologia del codice.
+# =============================================================================
+
+# Segreti e dati: arrivano al container da env_file / volume, mai dall'immagine
+.env
+.env.*
+!.env.example
+data/
+
+# Controllo di versione e automazioni
+.git/
+.gitignore
+.github/
+
+# Ambienti virtuali, cache, residui di Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Non servono per far girare l'app
+tests/
+changelog/
+*.md
+
+# Editor / sistema operativo
+.DS_Store
+.vscode/
+.idea/

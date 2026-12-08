@@ -46,7 +46,7 @@
       {% if is_owner %}
       <a href="{{ url_for('trips.edit', trip_id=trip.id) }}" class="btn btn-overlay btn-sm"><i data-lucide="pencil" class="icon"></i></a>
       <form method="post" action="{{ url_for('trips.delete', trip_id=trip.id) }}"
-            onsubmit="return confirm('Eliminare il viaggio &quot;{{ trip.destination }}&quot; e tutti i suoi dati? L\'azione non è reversibile.');">
+            onsubmit="return confirm({{ ('Eliminare il viaggio "' ~ trip.destination ~ '" e tutti i suoi dati? L\'azione non è reversibile.') | tojson | forceescape }});">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn btn-overlay btn-sm"><i data-lucide="trash-2" class="icon"></i></button>
       </form>

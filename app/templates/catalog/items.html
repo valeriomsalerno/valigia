@@ -148,7 +148,7 @@
           </form>
           {% if show_archived %}
           <form method="post" action="{{ url_for('catalog.delete_item', item_id=item.id) }}" style="display:inline;"
-                onsubmit="return confirm('Eliminare definitivamente questo oggetto?{{ (' Verrà rimosso anche da ' ~ item.trip_items|length ~ ' viaggi passati.') if item.trip_items else '' }} L\'azione non è reversibile.');">
+                onsubmit="return confirm('Eliminare definitivamente questo oggetto dal catalogo?{{ ' Verrà tolto dai viaggi ancora aperti; nei viaggi già conclusi resta com\\\'era.' if item.trip_items else '' }} L\'azione non è reversibile.');">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-ghost btn-sm" title="Elimina definitivamente">
               <i data-lucide="trash-2" class="icon" style="color:var(--red);"></i>

@@ -142,7 +142,7 @@ def export_catalog_as_base(owner: User) -> int:
         })
 
     luggages = (
-        Luggage.query.filter_by(owner_id=owner.id, is_public=True)
+        Luggage.query.filter_by(owner_id=owner.id, is_public=True, archived=False)
         .order_by(Luggage.name).all()
     )
     for lug in luggages:
@@ -246,7 +246,7 @@ def _import_base_catalog_json(json_path: Path, owner: User) -> "ImportSummary":
         name = (lug_data.get("name") or "").strip()
         if not name:
             continue
-        exists = Luggage.query.filter_by(owner_id=owner.id, name=name).first()
+        exists = Luggage.query.filter_by(owner_id=owner.id, name=name, archived=False).first()
         if exists is not None:
             continue
         db.session.add(Luggage(

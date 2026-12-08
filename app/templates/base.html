@@ -121,7 +121,13 @@
             {% endif %}
           </div>
 
-          <a href="{{ url_for('auth.logout') }}"><i data-lucide="log-out" class="icon"></i> Esci</a>
+          {# Un form (POST + token CSRF), non un link: vedi auth/routes.py::logout
+             e static/js/app.js::initLogout, che prima dell'invio svuota le
+             pagine salvate per l'uso offline. #}
+          <form method="post" action="{{ url_for('auth.logout') }}" data-logout-form style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit"><i data-lucide="log-out" class="icon"></i> Esci</button>
+          </form>
         </div>
       </div>
     </div>
@@ -165,7 +171,14 @@
   <img data-photo-zoom-img alt="">
 </div>
 
-<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+{# Lucide è servito dall'app stessa, a una versione FISSA (file in
+   static/js/vendor/, licenza ISC accanto). Prima veniva scaricato ad
+   ogni pagina da unpkg.com alla versione "latest": un sito esterno che
+   poteva cambiare il codice eseguito nell'app da un giorno all'altro
+   (o rimuovere un'icona), e che offline non era raggiungibile — le
+   icone sparivano proprio nelle pagine salvate per il volo. Per
+   aggiornare: scarica il nuovo lucide.min.js, cambia il nome qui. #}
+<script src="{{ url_for('static', filename='js/vendor/lucide-1.89.0.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/lucide-lab.js') }}?v={{ app_version }}"></script>
 <script>
   // Icone "Lab" di Lucide (lucide.dev/icons/lab — es. shorts-boxer) NON

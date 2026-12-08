@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.11.1** (rilasciata 13 settembre 2026). Changelog
+**Versione corrente: v3.12.0** (rilasciata 8 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -48,7 +48,7 @@ tabella `schema_meta` che ricorda l'ultima migrazione applicata.
 valigia/
 ├── app/
 │   ├── __init__.py        # application factory, seed admin, migrazioni, filtri Jinja
-│   ├── access.py          # admin_required, get_accessible_trip_or_403
+│   ├── access.py          # admin_required, get_accessible_trip_or_403, safe_redirect_target
 │   ├── config.py          # configurazione + APP_VERSION (da aggiornare ad ogni release)
 │   ├── extensions.py      # db / login_manager / csrf
 │   ├── models.py          # TUTTI i modelli (vedi sezione 4)
@@ -56,7 +56,7 @@ valigia/
 │   ├── forms.py           # WTForms
 │   ├── utils.py           # automazioni, sync PERSONALE, statistiche/peso, lista spesa condivisa
 │   ├── importer.py        # importazione catalogo di base / CSV Notion (per utente)
-│   ├── cli.py              # flask reset-admin-password / import-notion / list-users
+│   ├── cli.py              # flask reset-admin-password / import-notion / list-users / backup
 │   ├── seed_data/catalogo_base.csv
 │   ├── auth/routes.py      # login, logout, cambio password
 │   ├── dashboard/routes.py # home a blocchi ("/") + lista della spesa aggregata
@@ -64,7 +64,8 @@ valigia/
 │   ├── catalog/routes.py   # categorie, oggetti — scoped per owner_id
 │   ├── luggage/routes.py   # sezione Valigie (l'UNICO catalogo di bagagli)
 │   ├── users/routes.py     # gestione utenti + profilo (nome completo/nickname)
-│   ├── backup/routes.py    # esportazione/ripristino dell'intero database (solo admin)
+│   ├── backup/routes.py    # esportazione/ripristino (solo admin)
+│   ├── backup/archive.py   # il backup completo .zip: database + foto + copertine + catalogo di base
 │   ├── settings/routes.py  # sezione Impostazioni: statistiche CPU/memoria/disco (solo admin) — utenti/backup/cambio password restano nei rispettivi blueprint, il menu li raggruppa
 │   ├── api/routes.py       # endpoint JSON: quantita, stato, mancante, obiettivo, assegna-acquisto, nota
 │   ├── templates/
@@ -74,8 +75,12 @@ valigia/
 │   ├── test_smoke.py        # automazioni, sync, isolamento multi-utente, lista spesa per acquirente
 │   ├── test_walkthrough.py  # HTTP end-to-end con DUE utenti (isolamento reale via richieste vere)
 │   ├── test_migration.py    # verifica che un vecchio DB v2.0 migri SENZA perdita di dati
-│   └── test_backup.py       # esportazione/ripristino/validazione file
-├── data/                    # volume Docker: valigia.db + backups/ (copie di sicurezza automatiche)
+│   ├── test_backup.py       # esportazione/ripristino/validazione file
+│   ├── test_v3_12.py        # un test per ciascuna correzione della v3.12.0 (vedi sezione 4.47)
+│   ├── conftest.py          # nessun test esce mai in rete (Wikipedia sostituita)
+│   └── manual_js_checks/    # verifiche Node/jsdom del JavaScript (stepper, coda offline...)
+├── data/                    # volume Docker: valigia.db, item-photos/, cover-uploads/, backups/, .secret_key
+├── .github/workflows/test.yml  # pytest + verifica JS ad ogni push
 ├── changelog/
 └── ...
 ```
@@ -628,6 +633,154 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.47. Revisione generale: viaggi congelati, spesa, sicurezza, backup, prestazioni (v3.12.0)
+
+Versione nata da una revisione completa del codice. Ogni correzione ha
+un test in `tests/test_v3_12.py` (il nome del test dice quale difetto
+riproduce). Qui le DECISIONI, cioè ciò che non si ricava leggendo il
+codice.
+
+**Viaggi conclusi "congelati" (`Trip.frozen_at`).** Decisione esplicita
+dell'utente: un viaggio fatto deve restare com'era anche se il catalogo
+cambia. Meccanismo:
+
+- `utils.freeze_due_trips()` gira in un `before_request` (vedi
+  `__init__.py::_register_freeze_guard`): per ogni viaggio con
+  `end_date < oggi` non ancora congelato copia su OGNI riga
+  l'istantanea dell'oggetto (`TripItem.snap_*`: nome, categoria con
+  colore/icona/ordine, peso, icona) e dei modelli
+  (`TripItemVariantQty.snap_*`), poi imposta `frozen_at`. Farlo PRIMA
+  della route è ciò che lo rende affidabile: qualunque modifica al
+  catalogo arriva tramite una richiesta, e a quel punto l'istantanea
+  esiste già. Costo quando non c'è nulla da fare: una query.
+- Template e statistiche non leggono MAI `ti.item.name` & co.
+  direttamente: passano da `ti.display_name`, `display_weight_grams`,
+  `display_category_*`, `display_icon`, `has_variants`,
+  `variant_summary()`, che scelgono tra dato vivo e istantanea
+  (`TripItem.uses_snapshot`). **Regola per il futuro: in qualunque
+  punto che mostra una riga di viaggio, usare `display_*`.**
+- `trip_items.item_id` e `trip_item_variant_qty.item_variant_id` sono
+  ora facoltativi (migrazione v22, ricostruzione delle due tabelle). Le
+  relazioni `Item.trip_items` e `ItemVariant.trip_quantities` NON hanno
+  più `cascade delete`: decide `models.py::_protect_frozen_history`
+  (listener `before_flush`) — righe di viaggi aperti eliminate come
+  prima, righe di viaggi congelati conservate con riferimento a NULL.
+- Un viaggio congelato è in SOLA LETTURA per tutto ciò che è
+  "preparazione" (quantità, obiettivo, indossato, modelli, riordino,
+  ricalcola, azzera, valigie attive e loro condivisione): le API
+  rispondono 409, le route mostrano `FROZEN_MESSAGE`, gli stepper sono
+  `disabled`. Restano attive lista della spesa (`/api/mancante`,
+  `/api/acquistato`, assegnazione) e note: è normale ricomprare dopo il
+  rientro qualcosa che si è consumato. Scelta mia, non richiesta
+  esplicita: senza, "congelato" non avrebbe significato per le quantità.
+- **Riapertura**: `trips.edit` azzera `frozen_at` se la nuova data di
+  ritorno è oggi o futura. Le istantanee restano scritte ma non vengono
+  più usate (tranne per le righe il cui oggetto nel frattempo è stato
+  eliminato, che restano visibili così); al successivo congelamento
+  vengono riscritte.
+- **Valigie**: nessuna istantanea, ma eliminazione "morbida"
+  (`Luggage.archived`). `luggage.delete_luggage` toglie la valigia dai
+  viaggi aperti e, se compare in un viaggio congelato, la marca
+  `archived` invece di cancellarla. **Ogni query che elenca valigie
+  "scegliibili" deve filtrare `archived=False`** (elenco, viaggio,
+  Home, impostazioni, importazione, catalogo pubblico).
+
+**Rimozione di una condivisione: dati conservati, ma nascosti.**
+Decisione esplicita dell'utente. `remove_sharing` elimina solo la riga
+`TripShare`. Tutto ciò che mostra o conta dati di un viaggio filtra su
+`Trip.collaborator_ids()`: `trip_shopping_summary`,
+`shopping_badge_counts`, `trip_luggages_loaded`/`user_trip_luggages`, il
+peso delle valigie condivise in `trip_stats`. Prima le voci "da
+comprare" dell'ex collaboratore finivano sotto il nome del proprietario.
+
+**Lista della spesa.**
+- `/api/quantita` non tocca più `missing_qty` (c'era un tetto "non più
+  di quanto è in valigia" che lo abbassava in silenzio).
+- Permessi, decisione esplicita dell'utente ("è in famiglia"): quantità
+  da comprare e assegnazione restano di chi ha inserito la voce;
+  "Acquistato" è di QUALUNQUE collaboratore attuale. Per questo esiste
+  un endpoint dedicato, `/api/acquistato` (il pulsante passava da
+  `/api/mancante`, che sulle voci altrui risponde 403).
+- I due pallini hanno una sola fonte: `utils.shopping_badge_counts`
+  (`spesa_totale` per il menu, `spesa_viaggio` per la scheda), usata sia
+  al render sia nelle risposte JSON (`stats`). Il JS non li ricava più
+  da `stats.da_comprare`, che resta "i MIEI oggetti rossi in questo
+  viaggio" (carta d'imbarco).
+
+**CSRF e coda offline.**
+- `WTF_CSRF_TIME_LIMIT = None`: il token vale quanto la sessione. Con
+  il default (un'ora) ogni pagina rimasta aperta — e ogni pagina
+  servita offline dal service worker — rifiutava i salvataggi.
+- Le chiamate `/api/` ricevono SEMPRE JSON anche negli errori: `{csrf:
+  true}` (400) e `{auth: true}` (401), vedi
+  `_register_api_friendly_auth_errors`. `apiFetch` su `csrf` chiama
+  `GET /api/csrf-token` e ritenta UNA volta.
+- `offline.js::flush`: una voce esce dalla coda solo con risposta
+  definitiva (ok, oppure rifiuto JSON 4xx). Sessione scaduta, risposta
+  non-JSON (portale wifi, proxy), 5xx → resta in coda.
+- Il service worker non mette in cache `/api/` né `stats-live`.
+- Stepper (`initRobustStepper`): 250 ms di attesa dopo l'ultimo tocco,
+  una richiesta alla volta, sempre l'ultimo valore. Sostituisce il
+  vecchio "sequence guard", che scartava le RISPOSTE vecchie ma lasciava
+  arrivare al server le RICHIESTE in ordine qualsiasi.
+
+**Sicurezza.**
+- `access.safe_redirect_target`: unica regola per `next`, `ritorno` e
+  Referer (percorso locale con una sola barra, oppure http(s) sullo
+  stesso host).
+- Foto: `catalog._can_view_photos_of` (proprietario, o chi condivide un
+  viaggio con lui); risposta 404, non 403.
+- `SECRET_KEY`: `config.resolve_secret_key` non accetta il valore di
+  esempio né il vecchio ripiego scritto nel codice; ne genera una e la
+  salva in `data/.secret_key`. Scelto al posto di un errore all'avvio:
+  un'installazione col segnaposto si mette a posto da sola.
+- Password: minimo `PASSWORD_MIN_LENGTH` (8) per le NUOVE; blocco per
+  utente dopo 5 errori (1, 2, 4, 8, 15 minuti —
+  `User.login_locked_seconds`), azzerato da un accesso riuscito o da un
+  reset dell'amministratore / `flask reset-admin-password`.
+- Logout solo POST; `app.js::initLogout` svuota CacheStorage prima.
+- Lucide servito da `static/js/vendor/lucide-<versione>.min.js`
+  (versione fissa). Prima: `unpkg.com/lucide@latest`, cioè codice
+  esterno non verificato, diverso da un giorno all'altro e assente
+  offline. Per aggiornare: sostituire il file e il nome in `base.html`.
+- I messaggi `confirm(...)` che contengono testo dell'utente passano da
+  `| tojson | forceescape`.
+
+**Backup.** `backup/archive.py`: zip con istantanea del database presa
+con l'API di backup di SQLite (coerente anche in WAL — una copia del
+file `.db` non lo è), `item-photos/`, `cover-uploads/`,
+`catalogo_base.json`. Il ripristino estrae in una cartella di lavoro
+solo le voci riconosciute (nomi semplici: niente percorsi), valida il
+database, mette da parte i dati attuali in `data/backups/` e solo allora
+sostituisce; poi applica subito le migrazioni. `migrations.py` fa una
+copia in `data/backups/` prima di migrare un database che ha già
+utenti. Nessuna copia viene cancellata automaticamente (`flask backup
+--conserva N` è l'unica rotazione, ed è esplicita).
+
+**Migrazioni v21 e v22.** v21 aggiunge colonne. v22 ricostruisce
+`trip_items` e `trip_item_variant_qty` (solo se il riferimento è ancora
+NOT NULL). `_rebuild_table` riporta nella tabella nuova ANCHE le colonne
+che il codice non conosce più (es. il vecchio `trip_items.indossato`):
+una ricostruzione non deve essere il momento in cui un dato sparisce.
+
+**Prestazioni.** `trip_stats`, `user_trip_luggages`,
+`trip_shopping_summary`, il workspace e il catalogo caricavano le
+relazioni una riga alla volta. Ora usano `selectinload`/`joinedload` e
+costano un numero di query che non dipende dal numero di oggetti.
+`test_il_numero_di_query_non_cresce_con_il_numero_di_oggetti` fallisce
+se torna un ciclo di query per riga.
+
+**Cosa NON è stato toccato, di proposito.**
+- *Utente non-root nel container.* Giusto in teoria, ma `./data` è una
+  cartella dell'host montata nel container: cambiando utente i file
+  esistenti (creati da root) diventerebbero illeggibili e l'app non
+  partirebbe. Va fatto insieme a un `chown` sull'host, provandolo.
+- *`PRAGMA foreign_keys=ON`.* Il database reale ha tabelle ricostruite
+  da migrazioni senza clausole FOREIGN KEY e, possibilmente, residui
+  orfani: accenderlo senza prima un controllo dei dati potrebbe far
+  fallire scritture oggi funzionanti.
+- *Miniature delle foto.* Richiederebbe una nuova dipendenza (Pillow).
 
 ## 4.46. Icone Lab: bug reale nella chiave (kebab vs PascalCase); Safari e "Nome oggetto" (v3.11.1)
 
@@ -2307,11 +2460,17 @@ correzione valida.
 ## 7. Cosa NON è (ancora) implementato
 
 - Condivisione "tutto o niente" (nessun ruolo di sola lettura).
-- Nessun upload manuale di immagine di copertina.
 - Il ripristino di un backup con più worker gunicorn attivi richiede un
   riavvio del container per sicurezza (spiegato in UI dopo il ripristino).
-- Riordino drag&drop di categorie/oggetti non esposto in UI (il campo
-  `sort_order` esiste già nei modelli).
+- Le foto vengono servite alla dimensione originale (nessuna miniatura):
+  la lista di un viaggio con molte foto pesa di conseguenza. Mitigato
+  dalla v3.12.0 con cache del browser e caricamento "lazy".
+- Il container gira come utente root e SQLite ha i vincoli di integrità
+  referenziale disattivati (`PRAGMA foreign_keys` mai acceso): due
+  scelte lasciate com'erano di proposito nella v3.12.0 — vedi 4.47,
+  "Cosa NON è stato toccato".
+- Offline: "ultimo scritto vince", nessuna unione delle modifiche fatte
+  da due dispositivi sulla stessa cosa (vedi 4.13).
 
 ## 8. Come funzionano le migrazioni (e come aggiungerne una nuova)
 
@@ -2370,7 +2529,10 @@ sezione "LA VERIFICA DECISIVA" in
 2. Prima di toccare `models.py`, chiediti: questo campo/questa relazione
    deve essere personale (per utente) o condivisa (per viaggio)? La
    sezione 4 spiega il criterio già usato.
-3. Dopo QUALSIASI modifica: `VALIGIA_ENV=testing pytest -q`. Se tocchi
-   `models.py`, aggiungi/aggiorna anche `test_migration.py`.
+3. Dopo QUALSIASI modifica: `VALIGIA_ENV=testing pytest -q` (serve
+   Python 3.10+). Se tocchi `models.py`, aggiungi/aggiorna anche
+   `test_migration.py`. Se tocchi stepper, `apiFetch` o la coda
+   offline, lancia anche
+   `tests/manual_js_checks/verify_stepper_and_offline_queue.js`.
 4. Prima di una nuova versione: segui `changelog/README.md`, aggiorna
    `APP_VERSION` in `app/config.py` e la versione in cima a questo file.

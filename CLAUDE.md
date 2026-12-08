@@ -1,0 +1,53 @@
+# Valigia — istruzioni per chi lavora sul codice
+
+Punto d'ingresso breve. Lo stato completo del progetto e il perché delle
+decisioni sono in `CONTEXT.md` (lungo: leggi le sezioni 1–4 e quella
+della versione corrente, la più alta in numero tra le "4.x").
+
+## Comandi
+
+```bash
+# Serve Python 3.10+ (l'immagine Docker usa 3.12)
+pip install -r requirements.txt pytest
+VALIGIA_ENV=testing pytest -q          # dopo QUALSIASI modifica
+
+# Se tocchi stepper, apiFetch o la coda offline (richiede jsdom e
+# fake-indexeddb installati in una cartella a parte, vedi il file):
+node tests/manual_js_checks/verify_stepper_and_offline_queue.js
+```
+
+## Regole del progetto
+
+- **Lingua e stile**: commenti, docstring, messaggi e documentazione in
+  italiano; i commenti spiegano il PERCHÉ, citando il bug reale che una
+  scelta evita.
+- **Modelli e migrazioni**: ogni modifica a `app/models.py` richiede una
+  migrazione in `app/migrations.py` (idempotente: `db.create_all()` gira
+  PRIMA delle migrazioni, quindi su un database nuovo la colonna esiste
+  già) e un aggiornamento di `tests/test_migration.py`.
+- **Righe di un viaggio**: per mostrare nome, peso, categoria, icona o
+  modelli di un `TripItem` usa `ti.display_*`, `ti.has_variants`,
+  `ti.variant_summary()` — mai `ti.item.*` (in un viaggio concluso
+  `ti.item` può essere `None` e i dati giusti sono l'istantanea).
+- **Viaggi conclusi** (`Trip.is_frozen`): ogni nuova azione che modifica
+  quantità o valigie deve rifiutarsi su un viaggio congelato.
+- **Collaboratori**: ciò che elenca o conta dati di un viaggio filtra su
+  `trip.collaborator_ids()` (i dati di un ex collaboratore restano nel
+  database ma non si mostrano).
+- **Valigie**: le query che elencano valigie sceglibili filtrano
+  `archived=False`.
+- **JavaScript**: ogni scrittura passa da `window.apiFetch`; gli stepper
+  da `initRobustStepper`; il markup della lista della spesa vive solo in
+  `trips/_shopping_panel.html`; i pallini restano sempre nel DOM
+  (nascosti con `style`).
+- **Redirect**: una destinazione che arriva dal browser (`next`,
+  `ritorno`, Referer) passa da `app.access.safe_redirect_target`.
+- **Jinja**: non chiamare `items`, `keys` o `values` le chiavi di un
+  dizionario passato a un template.
+
+## Nuova versione
+
+Segui `changelog/README.md`: copia `CHANGELOG.md` in
+`changelog/CHANGELOG-<versione precedente>.md`, riscrivilo, aggiungi la
+riga all'indice, aggiorna `APP_VERSION` in `app/config.py`, la versione
+in cima a `CONTEXT.md` e aggiungi lì la sezione della versione.
