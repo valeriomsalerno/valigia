@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.26.1.md](CHANGELOG-3.26.1.md)** — 9 dicembre 2026. Pulsanti in alto al centro, file statici in cache, misura dei tempi.
 - **[CHANGELOG-3.26.0.md](CHANGELOG-3.26.0.md)** — 9 dicembre 2026. Sezioni del viaggio, filtri, ricerca rapida, Impostazioni.
 - **[CHANGELOG-3.25.0.md](CHANGELOG-3.25.0.md)** — 9 dicembre 2026. Barra di navigazione in basso sui telefoni.
 - **[CHANGELOG-3.24.0.md](CHANGELOG-3.24.0.md)** — 9 dicembre 2026. Verifica in due passaggi.

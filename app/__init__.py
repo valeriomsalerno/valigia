@@ -157,7 +157,8 @@ def _register_service_worker(app: Flask) -> None:
 
     @app.route(OFFLINE_FALLBACK_URL)
     def offline_fallback():
-        from flask import render_template
+        from flask import render_template, g
+        g.no_remember_page = True  # riaprendo l'app non si deve tornare qui (vedi base.html)
         return render_template("offline_fallback.html")
 
     @app.route("/sw.js")
@@ -657,19 +658,24 @@ def _register_template_helpers(app: Flask) -> None:
 
 
 def _register_error_handlers(app: Flask) -> None:
-    from flask import render_template
+    from flask import render_template, g
 
+    # g.no_remember_page: una pagina di errore non va ricordata come
+    # "ultima pagina" da cui far ripartire l'app (vedi base.html, v3.27.0).
     @app.errorhandler(404)
     def not_found(e):
+        g.no_remember_page = True
         return render_template("errors/404.html"), 404
 
     @app.errorhandler(403)
     def forbidden(e):
+        g.no_remember_page = True
         return render_template("errors/403.html"), 403
 
     @app.errorhandler(500)
     def server_error(e):
         db.session.rollback()
+        g.no_remember_page = True
         return render_template("errors/500.html"), 500
 
 

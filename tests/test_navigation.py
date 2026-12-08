@@ -1,7 +1,8 @@
 """
 tests/test_navigation.py
 ========================
-Navigazione (dalla v3.25.0): barra in basso per i telefoni.
+Navigazione: sezioni del viaggio, filtri, ricerca, Impostazioni (v3.26),
+ripartenza dall'ultima pagina e schermo acceso (v3.27).
 """
 
 from datetime import date, timedelta
@@ -11,45 +12,16 @@ from app.models import Trip, User
 from tests.test_v3_19 import app, _login_admin  # noqa: F401 (app è la fixture)
 
 
-def _bottom_nav(html: str) -> str:
-    assert html.count('<nav class="bottom-nav"') == 1
-    return html.split('<nav class="bottom-nav"')[1].split("</nav>")[0]
-
-
-def test_barra_in_basso_con_le_destinazioni_di_tutti_i_giorni(app):
+def test_niente_barra_in_basso(app):
+    """Tolta nella v3.27.0: sul telefono lo spazio serve alla pagina del viaggio."""
     client = app.test_client()
     _login_admin(client)
-
-    nav = _bottom_nav(client.get("/").data.decode("utf-8"))
-    for href in ('href="/"', 'href="/viaggi/"', 'href="/lista-della-spesa"', 'href="/catalogo/oggetti"'):
-        assert href in nav
-    assert "Prossimo" not in nav                      # nessun viaggio in programma: la voce non c'è
-    assert nav.count('class="active"') == 1 and 'href="/" class="active"' in nav
-
-    with app.app_context():
-        admin = User.query.first()
-        trip = Trip(owner_id=admin.id, destination="Kyoto",
-                    start_date=date.today() + timedelta(days=5), end_date=date.today() + timedelta(days=9))
-        db.session.add(trip)
-        db.session.commit()
-        trip_id = trip.id
-
-    nav = _bottom_nav(client.get(f"/viaggi/{trip_id}").data.decode("utf-8"))
-    assert f'href="/viaggi/{trip_id}" class="active"' in nav   # dentro il prossimo viaggio è accesa "Prossimo"...
-    assert 'href="/viaggi/" class=""' in nav                    # ...e non anche "Viaggi"
-    nav = _bottom_nav(client.get("/viaggi/").data.decode("utf-8"))
-    assert 'href="/viaggi/" class="active"' in nav
-
-    # Il contatore della spesa esiste due volte (menu in alto e barra): il JS li aggiorna entrambi.
     html = client.get("/").data.decode("utf-8")
-    assert html.count("data-nav-shopping-badge") == 2
-
-
-def test_niente_barra_per_chi_non_e_entrato_o_deve_cambiare_password(app):
-    client = app.test_client()
-    assert "bottom-nav" not in client.get("/login").data.decode("utf-8")
-    client.post("/login", data={"username": "admin", "password": "admin"})   # password di partenza: va cambiata
-    assert '<nav class="bottom-nav"' not in client.get("/account/password").data.decode("utf-8")
+    assert "bottom-nav" not in html
+    assert html.count("data-nav-shopping-badge") == 1   # resta quello del menu in alto
+    css = open(app.static_folder + "/css/style.css", encoding="utf-8").read()
+    assert ".bottom-nav" not in css
+    assert ".topbar { position: static; }" in css.split("Telefono: tutto lo schermo alla pagina")[1]
 
 
 # ---------------------------------------------------------------------------
@@ -259,3 +231,39 @@ def test_barra_in_alto_su_telefono_ha_l_angolo_destro_libero(app):
     client = app.test_client()
     _login_admin(client)
     assert '<span class="topbar-offline"' in client.get("/").data.decode("utf-8")
+
+
+# ---------------------------------------------------------------------------
+# v3.27.0: l'app riparte dove la si era lasciata, schermo acceso
+# ---------------------------------------------------------------------------
+def test_ultima_pagina_ricordata_solo_dove_ha_senso(app):
+    client = app.test_client()
+    assert "data-remember-page" not in client.get("/login").data.decode("utf-8")
+    client.post("/login", data={"username": "admin", "password": "admin"})
+    # Password ancora da cambiare: quella pagina non va ricordata.
+    assert "data-remember-page" not in client.get("/account/password").data.decode("utf-8")
+    _login_admin(client)
+    trip_id = _trip(app)
+
+    home = client.get("/").data.decode("utf-8")
+    assert "<body data-remember-page>" in home
+    head = home.split("</head>")[0]
+    assert 'localStorage.getItem("valigia-ultima-pagina")' in head and "document.referrer" in head
+    # Lo script di ripartenza sta solo sulla Home (l'indirizzo da cui iOS riapre l'app).
+    workspace = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+    assert "<body data-remember-page>" in workspace
+    assert "valigia-ultima-pagina" not in workspace.split("</head>")[0]
+
+    for url in ("/viaggi/999999", "/offline-non-disponibile"):
+        assert "data-remember-page" not in client.get(url).data.decode("utf-8"), url
+
+
+def test_schermo_acceso_solo_nel_viaggio(app):
+    client = app.test_client()
+    _login_admin(client)
+    trip_id = _trip(app)
+    html = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
+    menu = _trip_menu(html)
+    assert 'data-wake-lock-toggle style="display:none;"' in menu    # nascosto finché il JS non vede il supporto
+    assert 'data-wake-lock-indicator style="display:none;"' in html
+    assert "data-wake-lock-toggle" not in client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")

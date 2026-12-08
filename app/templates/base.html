@@ -26,8 +26,35 @@
 
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ app_version }}">
   {% block extra_head %}{% endblock %}
+
+  {# L'app riparte dove la si era lasciata (v3.27.0). Quando iOS chiude
+     in background l'app aggiunta alla schermata Home (succede spesso a
+     schermo spento, per esempio mentre si fa la valigia), al tocco
+     successivo la riapre da capo all'indirizzo di partenza, "/": si
+     tornava alla Home invece che al viaggio. Qui, PRIMA che la Home si
+     disegni, si passa all'ultima pagina aperta nelle ultime 12 ore
+     (salvata da initRememberPage, app.js). Solo all'apertura dell'app:
+     ogni link interno porta con sé la pagina di provenienza
+     (document.referrer), un'apertura da capo no — così il tocco su
+     "Home" dentro l'app porta davvero alla Home. #}
+  {% set remember_page = current_user.is_authenticated and not current_user.must_change_password
+                         and request.method == 'GET' and not g.get('no_remember_page') %}
+  {% if remember_page and request.path == '/' %}
+  <script>
+    (function () {
+      try {
+        var standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+        if (!standalone || document.referrer || location.search || location.hash) return;
+        var saved = JSON.parse(localStorage.getItem("valigia-ultima-pagina") || "null");
+        if (!saved || typeof saved.url !== "string" || saved.url.charAt(0) !== "/" || saved.url.charAt(1) === "/") return;
+        if (saved.url === "/" || Date.now() - saved.t > 12 * 3600 * 1000) return;
+        location.replace(saved.url);
+      } catch (e) {}
+    })();
+  </script>
+  {% endif %}
 </head>
-<body>
+<body{% if remember_page %} data-remember-page{% endif %}>
 <div class="app-shell">
 
   {% if current_user.is_authenticated %}
@@ -152,39 +179,6 @@
     </div>
   </footer>
 
-  {# Barra in basso, solo su schermi stretti (v3.25.0): da telefono ogni
-     spostamento passava dal menu "a panino" in alto — due tocchi, nel
-     punto dello schermo più scomodo per il pollice. Qui stanno le
-     quattro destinazioni di tutti i giorni; il menu in alto resta per
-     tutto il resto. Nascosta finché la password va ancora cambiata:
-     ogni voce rimanderebbe comunque a quella pagina. #}
-  {% if current_user.is_authenticated and not current_user.must_change_password %}
-  {% set ep = request.endpoint or '' %}
-  {% set in_next_trip = nav_nearest_trip and ep.startswith('trips.') and request.view_args and request.view_args.get('trip_id') == nav_nearest_trip.id %}
-  <nav class="bottom-nav" aria-label="Navigazione rapida">
-    <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if ep == 'dashboard.index' }}">
-      <i data-lucide="layout-grid" class="icon"></i><span>Home</span>
-    </a>
-    {% if nav_nearest_trip %}
-    <a href="{{ url_for('trips.workspace', trip_id=nav_nearest_trip.id) }}" class="{{ 'active' if in_next_trip }}">
-      <i data-lucide="calendar-clock" class="icon"></i><span>Prossimo</span>
-    </a>
-    {% endif %}
-    <a href="{{ url_for('trips.list_trips') }}" class="{{ 'active' if ep.startswith('trips.') and not in_next_trip }}">
-      <i data-lucide="plane" class="icon"></i><span>Viaggi</span>
-    </a>
-    <a href="{{ url_for('dashboard.shopping_index') }}" class="{{ 'active' if ep == 'dashboard.shopping_index' }}">
-      <span class="bottom-nav-icon">
-        <i data-lucide="shopping-cart" class="icon"></i>
-        <span class="badge-count" data-nav-shopping-badge style="{{ '' if nav_shopping_count else 'display:none;' }}">{{ nav_shopping_count or '' }}</span>
-      </span>
-      <span>Spesa</span>
-    </a>
-    <a href="{{ url_for('catalog.items') }}" class="{{ 'active' if ep.startswith('catalog.') or ep.startswith('luggage.') }}">
-      <i data-lucide="library-big" class="icon"></i><span>Catalogo</span>
-    </a>
-  </nav>
-  {% endif %}
 </div>
 
 <!-- ============================================================

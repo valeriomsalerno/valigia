@@ -53,8 +53,15 @@
     <button type="button" class="dropdown-toggle trip-nav-more-toggle {{ 'active' if active in ('condividi', 'modifica') }}"
             data-dropdown-toggle aria-label="Altre azioni del viaggio" title="Altre azioni">
       <i data-lucide="ellipsis" class="icon"></i>
+      {% if in_workspace %}<i data-lucide="sun" class="icon trip-nav-awake" data-wake-lock-indicator style="display:none;"></i>{% endif %}
     </button>
     <div class="dropdown-menu" data-dropdown-menu>
+      {% if in_workspace %}
+      {# Visibile solo se il telefono lo permette (initWakeLock, dashboard.js). #}
+      <button type="button" data-wake-lock-toggle style="display:none;">
+        <i data-lucide="sun" class="icon"></i> <span data-wake-lock-label>Tieni lo schermo acceso</span>
+      </button>
+      {% endif %}
       {% if nav_is_owner %}
       <a href="{{ url_for('trips.edit', trip_id=trip.id) }}"><i data-lucide="pencil" class="icon"></i> Modifica viaggio</a>
       <a href="{{ url_for('trips.manage_sharing', trip_id=trip.id) }}"><i data-lucide="users" class="icon"></i> Condividi</a>

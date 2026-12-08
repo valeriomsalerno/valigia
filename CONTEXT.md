@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.26.1** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.27.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,43 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.64. Il viaggio resta dove lo si è lasciato (v3.27.0)
+
+Ritorno indietro: etichetta `stabile-3.26.1` (nessuna modifica al database).
+
+**Uso reale (detto dall'utente):** sul telefono l'app serve quasi solo
+sulla pagina del prossimo viaggio, mentre si fa la valigia, con lo
+schermo che si spegne. La priorità è spazio e continuità, non la
+navigazione tra sezioni.
+
+**Ripartenza dall'ultima pagina.** iOS, quando chiude un'app web della
+schermata Home, la riapre da `start_url` (`/`). `initRememberPage`
+(app.js) salva `{url, t}` in localStorage (`valigia-ultima-pagina`) al
+caricamento, a `visibilitychange` hidden, `pagehide`, `hashchange`, solo
+se `<body data-remember-page>` (utente entrato, GET, non pagina di
+errore né offline: `g.no_remember_page`). Lo script in testa a
+base.html, solo su `/`, salta lì con `location.replace` se l'app è in
+modalità standalone, `document.referrer` è vuoto (apertura da capo: i
+link interni portano sempre la provenienza, l'app non imposta
+Referrer-Policy — se un giorno la si imposta a `no-referrer`, questo
+meccanismo va rivisto) e il dato ha meno di 12 ore.
+
+**Memoria del workspace.** Posizione (`valigia-scroll-trip-<id>`, con la
+scheda Lista/Spesa) e vista (`valigia-view-trip-<id>`) in localStorage
+con timestamp, valide 12 ore (`readWorkspaceMemory` /
+`saveWorkspaceMemory`). La posizione si salva anche durante lo
+scorrimento; entrambe a `visibilitychange` hidden (`onWorkspaceLeave`):
+iOS non manda `beforeunload` quando chiude un'app in background.
+
+**Schermo acceso.** `initWakeLock` (dashboard.js), voce nel ⋯ solo nel
+workspace (`in_workspace`), nascosta senza `navigator.wakeLock`.
+Preferenza in localStorage `valigia-schermo-acceso`; il blocco si
+richiede al ritorno visibile e a ogni tocco, si rilascia dopo 30
+minuti senza tocchi.
+
+**Spazio.** Barra in basso (v3.25.0) tolta; su telefono `.topbar` è
+`position: static`.
 
 ## 4.63. Barra in alto centrata e velocità (v3.26.1)
 

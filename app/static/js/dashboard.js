@@ -674,12 +674,8 @@ function initWorkspaceViewState() {
     };
   };
 
-  let saved = null;
-  try {
-    saved = JSON.parse(sessionStorage.getItem(key) || "null");
-  } catch (e) {
-    saved = null;
-  }
+  // localStorage e non sessionStorage (v3.27.0): vedi initWorkspaceScrollRestore.
+  const saved = readWorkspaceMemory(key);
   if (saved) {
     const clickIfPresent = (selector) => {
       const el = document.querySelector(selector);
@@ -704,9 +700,87 @@ function initWorkspaceViewState() {
     }
   }
 
-  window.addEventListener("beforeunload", () => {
-    sessionStorage.setItem(key, JSON.stringify(read()));
+  onWorkspaceLeave(() => saveWorkspaceMemory(key, read()));
+}
+
+/* =============================================================================
+   Schermo sempre acceso mentre si fa la valigia (v3.27.0)
+   =============================================================================
+   Dal menu ⋯ del viaggio. Con lo schermo acceso iOS non mette l'app in
+   pausa e non la chiude: la pagina resta viva, aggiornata e ferma dove
+   la si era lasciata. La scelta si ricorda sul telefono e vale solo
+   sulla pagina di un viaggio aperta davanti agli occhi (il sistema
+   rilascia il blocco quando si cambia app, e qui lo si richiede al
+   ritorno). Per la batteria: dopo 30 minuti senza tocchi lo schermo può
+   di nuovo spegnersi; un tocco lo tiene acceso per altri 30.
+   Il pulsante resta nascosto sui browser che non lo permettono.
+   ============================================================================= */
+function initWakeLock() {
+  const btn = document.querySelector("[data-wake-lock-toggle]");
+  if (!btn || !("wakeLock" in navigator)) return;
+  const KEY = "valigia-schermo-acceso";
+  const IDLE_MS = 30 * 60 * 1000;
+  const label = btn.querySelector("[data-wake-lock-label]");
+  const indicator = document.querySelector("[data-wake-lock-indicator]");
+  let lock = null;
+  let pending = false;
+  let lastTouch = Date.now();
+
+  const wanted = () => localStorage.getItem(KEY) === "1";
+  const render = () => {
+    if (label) label.textContent = wanted() ? "Lascia spegnere lo schermo" : "Tieni lo schermo acceso";
+    if (indicator) indicator.style.display = lock ? "" : "none";
+  };
+  const acquire = () => {
+    if (!wanted() || lock || pending || document.visibilityState !== "visible") return;
+    if (Date.now() - lastTouch > IDLE_MS) return;
+    pending = true;
+    navigator.wakeLock.request("screen")
+      .then((l) => {
+        lock = l;
+        l.addEventListener("release", () => {
+          if (lock === l) lock = null;
+          render();
+        });
+        render();
+      })
+      .catch(() => {})
+      .finally(() => { pending = false; });
+  };
+  const release = () => {
+    const l = lock;
+    lock = null;
+    if (l) l.release().catch(() => {});
+    render();
+  };
+
+  btn.style.display = "";
+  btn.addEventListener("click", () => {
+    lastTouch = Date.now();
+    if (wanted()) {
+      localStorage.removeItem(KEY);
+      release();
+      if (window.showToast) window.showToast("Lo schermo può di nuovo spegnersi.", "success");
+    } else {
+      localStorage.setItem(KEY, "1");
+      acquire();
+      if (window.showToast) window.showToast("Lo schermo resta acceso finché sei su questo viaggio.", "success");
+    }
+    render();
   });
+
+  const touched = () => {
+    lastTouch = Date.now();
+    acquire();
+  };
+  ["touchstart", "click", "keydown"].forEach((ev) => document.addEventListener(ev, touched, { passive: true }));
+  window.addEventListener("scroll", touched, { passive: true });
+  document.addEventListener("visibilitychange", acquire);
+  setInterval(() => {
+    if (lock && Date.now() - lastTouch > IDLE_MS) release();
+  }, 60000);
+  render();
+  acquire();
 }
 
 /** Un solo gruppo di pillole "single-select" (stato oppure tipologia
@@ -1442,22 +1516,48 @@ function initLiveStatsPolling() {
   });
 }
 
+/*
+ * Memoria del workspace di un viaggio (posizione, categoria, filtri):
+ * in localStorage, valida 12 ore. Nata per "Torna al viaggio" da un
+ * oggetto del catalogo (pagina intera, il workspace si ricarica da capo);
+ * dalla v3.27.0 sopravvive anche alla chiusura dell'app da parte di iOS.
+ */
+const WORKSPACE_MEMORY_MS = 12 * 3600 * 1000;
+
+/** Legge da localStorage un valore salvato con saveWorkspaceMemory, se non più vecchio di 12 ore. */
+function readWorkspaceMemory(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (saved && typeof saved.t === "number" && Date.now() - saved.t < WORKSPACE_MEMORY_MS) return saved;
+  } catch (e) { /* valore rovinato: si riparte puliti */ }
+  return null;
+}
+
+function saveWorkspaceMemory(key, data) {
+  try {
+    localStorage.setItem(key, JSON.stringify(Object.assign({ t: Date.now() }, data)));
+  } catch (e) { /* memoria piena o non disponibile */ }
+}
+
+/** Ogni momento in cui la pagina potrebbe sparire senza preavviso (v3.27.0). */
+function onWorkspaceLeave(save) {
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") save();
+  });
+  window.addEventListener("pagehide", save);
+  window.addEventListener("beforeunload", save);
+}
+
 /**
- * Ripristina la posizione di scroll del workspace di un viaggio dopo
- * essere tornati dalla pagina di impostazioni di un oggetto (o di una
- * valigia/condivisione/modifica viaggio) tramite "Torna al viaggio":
- * quei link sono una navigazione a pagina intera (non l'overlay del
- * pannello di dettaglio), quindi il workspace si ricarica sempre da
- * capo — SENZA questo, la pagina riparte ogni volta dall'inizio,
- * anche se prima si era scrollato molto più in basso (bug reale
- * segnalato).
- *
- * Salva lo scroll in sessionStorage (per-tab, sufficiente: non deve
- * sopravvivere alla chiusura della scheda) subito PRIMA di lasciare la
- * pagina, con chiave per-viaggio; lo ripristina — una tantum, poi lo
- * rimuove — al successivo caricamento dello STESSO viaggio. Se non
- * c'è nulla di salvato (prima apertura, arrivo da un altro punto
- * dell'app), il comportamento resta quello di sempre: scroll in cima.
+ * Il viaggio riparte dal punto in cui lo si era lasciato. Prima (fino
+ * alla v3.26) la posizione si salvava solo all'uscita dalla pagina
+ * ("beforeunload") e in sessionStorage: andava bene per tornare da un
+ * oggetto del catalogo, ma non per il caso d'uso vero — fare la valigia
+ * col telefono che si spegne. A schermo spento iOS può chiudere l'app
+ * senza mandare "beforeunload", e alla riapertura sessionStorage è
+ * vuoto: si ripartiva dall'inizio della lista (bug segnalato).
+ * Ora: localStorage, salvata anche mentre si scorre e quando lo schermo
+ * si spegne, valida 12 ore, separata per Lista e Spesa.
  */
 function initWorkspaceScrollRestore() {
   const marker = document.querySelector("[data-main-tabs]");
@@ -1465,21 +1565,29 @@ function initWorkspaceScrollRestore() {
   const tripId = marker.dataset.tripId;
   if (!tripId) return;
   const key = `valigia-scroll-trip-${tripId}`;
+  const currentTab = () => (window.location.hash === "#spesa" ? "spesa" : "valigia");
 
-  const saved = sessionStorage.getItem(key);
-  if (saved !== null) {
-    sessionStorage.removeItem(key);
-    const y = parseInt(saved, 10);
-    if (!Number.isNaN(y)) {
-      // Un frame dopo il caricamento, per dare tempo al layout (icone
-      // Lucide, immagini) di assestarsi prima di calcolare lo scroll.
-      requestAnimationFrame(() => window.scrollTo(0, y));
-    }
+  const saved = readWorkspaceMemory(key);
+  let userMoved = false;
+  ["touchstart", "wheel", "keydown"].forEach((ev) =>
+    window.addEventListener(ev, () => { userMoved = true; }, { passive: true, once: true }));
+  if (saved && saved.tab === currentTab() && saved.y > 0) {
+    // Un frame dopo, quando categoria e filtri sono stati rimessi
+    // (initWorkspaceViewState) e la lista ha la sua altezza vera; e di
+    // nuovo a pagina completa (immagini), se nel frattempo non si è toccato nulla.
+    requestAnimationFrame(() => window.scrollTo(0, saved.y));
+    window.addEventListener("load", () => {
+      if (!userMoved) window.scrollTo(0, saved.y);
+    }, { once: true });
   }
 
-  window.addEventListener("beforeunload", () => {
-    sessionStorage.setItem(key, String(window.scrollY));
-  });
+  const save = () => saveWorkspaceMemory(key, { y: Math.round(window.scrollY), tab: currentTab() });
+  let timer = null;
+  window.addEventListener("scroll", () => {
+    clearTimeout(timer);
+    timer = setTimeout(save, 400);
+  }, { passive: true });
+  onWorkspaceLeave(save);
 }
 
 /**
@@ -1532,6 +1640,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initItemFilters();
   initFiltersPanel();
   initWorkspaceViewState();
+  initWakeLock();
   initLiveStatsPolling();
   initItemReordering();
   initCatalogItemReordering();
