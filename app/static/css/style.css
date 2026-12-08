@@ -2056,3 +2056,60 @@ body.editing-table-columns .col-resize-handle { display: block; }
    continuare a modificarlo, resta comunque in coda). */
 .is-pending-sync { border-style: dashed !important; border-color: var(--amber) !important; }
 
+
+
+/* -------------------------------------------------------------------------
+   Barra di navigazione in basso — solo schermi stretti (v3.25.0)
+   -------------------------------------------------------------------------
+   Vedi base.html. Sul computer non esiste: lì il menu in alto è già a un
+   clic. La soglia (860px) è la stessa a cui il menu in alto si chiude nel
+   pulsante "a panino".
+*/
+.bottom-nav { display: none; }
+
+@media (max-width: 860px) {
+  .bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    /* Sopra il contenuto e la barra in alto (40), sotto pannelli,
+       finestre e avvisi (60+): un pannello aperto deve coprirla. */
+    z-index: 50;
+    background: var(--navy-900);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    /* iPhone senza tasto Home: lo spazio della "maniglia" in fondo allo
+       schermo, altrimenti le voci ci finirebbero sotto. */
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .bottom-nav a {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    /* Almeno 56px di altezza: sotto i 44-48px un bersaglio col pollice si sbaglia spesso. */
+    min-height: 56px;
+    padding: 7px 2px 6px;
+    color: rgba(255, 253, 248, 0.62);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bottom-nav a > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .bottom-nav .icon { width: 22px; height: 22px; }
+  .bottom-nav a.active { color: var(--brass-600); }
+  .bottom-nav a:active { background: rgba(255, 255, 255, 0.06); }
+  .bottom-nav-icon { position: relative; display: inline-flex; }
+  .bottom-nav-icon .badge-count { position: absolute; top: -6px; left: 13px; }
+
+  /* Il contenuto non deve finire sotto la barra, e gli avvisi a comparsa devono starle sopra. */
+  .app-footer { padding-bottom: calc(22px + 57px + env(safe-area-inset-bottom)); }
+  .toast-wrap { bottom: calc(22px + 57px + env(safe-area-inset-bottom)); }
+}
+
+@media print { .bottom-nav { display: none !important; } }

@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.24.0.md](CHANGELOG-3.24.0.md)** — 9 dicembre 2026. Verifica in due passaggi.
 - **[CHANGELOG-3.23.0.md](CHANGELOG-3.23.0.md)** — 9 dicembre 2026. Il database controlla i riferimenti tra tabelle.
 - **[CHANGELOG-3.22.0.md](CHANGELOG-3.22.0.md)** — 9 dicembre 2026. Container senza privilegi di root.
 - **[CHANGELOG-3.21.0.md](CHANGELOG-3.21.0.md)** — 8 dicembre 2026. Miniature di foto e copertine.
