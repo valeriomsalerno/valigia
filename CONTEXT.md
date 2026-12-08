@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.19.0** (rilasciata 8 dicembre 2026). Changelog
+**Versione corrente: v3.20.0** (rilasciata 8 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -633,6 +633,29 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.56. Backup automatico dentro il container (v3.20.0)
+
+**Perché.** Sull'host di produzione (un Mac) non c'è alcun cron, e la
+riga di crontab suggerita nel README non era mai stata installata:
+l'unico backup era quello scaricato a mano. `entrypoint.sh` avvia ora,
+prima di `exec gunicorn`, un ciclo in sottofondo che ogni ora controlla
+se in `data/backups/` esiste un `valigia-backup-*.zip` più recente di
+`VALIGIA_BACKUP_OGNI_ORE` (predefinito 24, `0` = spento); se no lancia
+`flask --app wsgi backup --conserva $VALIGIA_BACKUP_CONSERVA`
+(predefinito 14).
+
+**Scelte.** (1) Si guarda l'età del file su disco, non il tempo
+dall'avvio: un riavvio non azzera il conto e non produce un backup in
+più. (2) Il ciclo aspetta 120 secondi prima del primo giro, così le
+migrazioni dello schema le fa gunicorn e non due processi insieme.
+(3) Un backup fallito scrive una riga nel log e si riprova all'ora
+dopo: non deve mai far cadere il container. (4) `--conserva` cancella
+solo i `valigia-backup-*.zip`; le copie "prima-aggiornamento-schema" e
+"prima-del-ripristino" non vengono mai toccate.
+
+**Limite noto.** I file stanno sullo stesso disco del database: la
+copia fuori sede resta a carico di chi ospita l'app (vedi README).
 
 ## 4.55. Revisione generale: viaggi congelati, spesa, sicurezza, backup, prestazioni (v3.19.0)
 
