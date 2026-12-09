@@ -18,7 +18,7 @@ from flask_login import login_required, current_user
 from app.extensions import db
 from app.models import Category, Item, TripItem, Trip, ItemVariant
 from app.forms import CategoryForm, ItemForm, ItemVariantForm, HEX_COLOR_PATTERN
-from app.utils import sync_trip_items
+from app.utils import sync_trip_items, upcoming_trip_items_of
 from app.importer import import_base_catalog_for_user, has_custom_base_catalog
 from app.access import admin_required
 
@@ -262,14 +262,123 @@ def import_base():
     return redirect(url_for("catalog.items"))
 
 
+# ---------------------------------------------------------------------------
+# Modelli scritti già nella pagina "Nuovo oggetto" (v3.28.0)
+# ---------------------------------------------------------------------------
+_NEW_VARIANT_FIELD = re.compile(r"nuovi_modelli-(\d{1,3})-(descrizione|peso|posseduti|foto_url|foto)")
+
+
+def _posted_new_variants():
+    """
+    Le righe "Modelli" della pagina Nuovo oggetto, come le ha mandate il
+    browser: [{"descrizione", "peso", "posseduti", "foto_url", "foto"}],
+    nell'ordine della pagina. Le righe del tutto vuote si scartano.
+    Ritorna (righe, errori): gli errori sono frasi da mostrare.
+    """
+    from app.utils import parse_number_it
+
+    rows = {}
+    for key, value in list(request.form.items()) + list(request.files.items()):
+        m = _NEW_VARIANT_FIELD.fullmatch(key)
+        if m:
+            rows.setdefault(int(m.group(1)), {})[m.group(2)] = value
+
+    result, errors = [], []
+    for index in sorted(rows):
+        row = rows[index]
+        description = (row.get("descrizione") or "").strip()
+        weight_raw = (row.get("peso") or "").strip()
+        owned_raw = (row.get("posseduti") or "").strip()
+        photo = row.get("foto")
+        photo_url = (row.get("foto_url") or "").strip()
+        has_photo = bool(photo and photo.filename) or bool(photo_url)
+        if not description and not weight_raw and not has_photo:
+            continue
+        entry = {"descrizione": description, "peso_testo": weight_raw, "posseduti_testo": owned_raw or "1",
+                 "foto_url": photo_url, "foto": photo, "peso": None, "posseduti": 1}
+        if not description:
+            errors.append("Ogni modello ha bisogno di un nome (es. \"Camicia bianca\").")
+        elif len(description) > 200:
+            errors.append(f'Il nome del modello "{description[:30]}…" è troppo lungo (massimo 200 caratteri).')
+        if weight_raw:
+            try:
+                entry["peso"] = parse_number_it(weight_raw)
+                if not 0 <= entry["peso"] <= 100000:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append(f'Peso non valido per il modello "{description or "senza nome"}": scrivi i grammi, es. 350,5.')
+        try:
+            entry["posseduti"] = int(owned_raw or "1")
+            if not 0 <= entry["posseduti"] <= 999:
+                raise ValueError
+        except ValueError:
+            errors.append(f'"Quanti ne possiedo" non valido per il modello "{description or "senza nome"}".')
+        result.append(entry)
+    return result, errors
+
+
+def _photo_from_request(file_storage, url: str, prefix: str):
+    """
+    Salva la foto scelta nella pagina (file caricato oppure indirizzo
+    trovato con la ricerca online). Ritorna (salvata, messaggio d'errore).
+    """
+    from app.photo_fetch import download_image, PhotoFetchError
+
+    if file_storage is not None and file_storage.filename:
+        ok, error = _check_uploaded_photo(file_storage)
+        if not ok:
+            return False, error
+        _store_photo_file(file_storage, prefix)
+        return True, None
+    if url:
+        try:
+            data, ext = download_image(url)
+        except PhotoFetchError as exc:
+            return False, str(exc)
+        _store_photo_bytes(data, ext, prefix)
+        return True, None
+    return False, None
+
+
 @catalog_bp.route("/oggetti/nuovo", methods=["GET", "POST"])
 @login_required
 def new_item():
+    """
+    Nuovo oggetto, con TUTTO già nella pagina (v3.28.0): foto (dal
+    telefono, da internet o incollata) e modelli si scelgono prima di
+    salvare. Prima la pagina mostrava solo i campi base, e foto e modelli
+    comparivano solo dopo un primo salvataggio (segnalato).
+
+    Con ?duplica=<id> la pagina parte con le informazioni di un oggetto
+    esistente (nome, categoria, regole, peso, note, modelli) ma senza
+    foto: serve a crearne uno simile senza riscrivere tutto, per esempio
+    l'iPhone nuovo partendo dal vecchio. Niente viene salvato finché non
+    si preme "Salva oggetto".
+    """
     form = ItemForm()
     _populate_item_choices(form)
     from_trip, return_to = _resolve_navigation_context()
 
-    if form.validate_on_submit():
+    source = None
+    duplicate_id = request.values.get("duplica", type=int)
+    if duplicate_id:
+        source = Item.query.filter_by(id=duplicate_id, owner_id=current_user.id).first()
+
+    new_variants, variant_errors = ([], [])
+    if request.method == "POST":
+        new_variants, variant_errors = _posted_new_variants()
+    elif source is not None:
+        form = ItemForm(obj=source)
+        _populate_item_choices(form)
+        form.name.data = f"{source.name} (copia)"
+        form.default_luggage_type.data = source.default_luggage_type or ""
+        new_variants = [
+            {"descrizione": v.description, "peso_testo": _format_weight(v.weight_grams),
+             "posseduti_testo": str(v.owned_qty), "foto_url": ""}
+            for v in source.variants
+        ]
+
+    if form.validate_on_submit() and not variant_errors:
         item = Item(
             owner_id=current_user.id,
             name=form.name.data.strip(),
@@ -284,25 +393,57 @@ def new_item():
             sort_order=Item.query.filter_by(owner_id=current_user.id, category_id=form.category_id.data).count(),
         )
         db.session.add(item)
+        db.session.flush()
+        variants = []
+        for position, row in enumerate(new_variants):
+            variant = ItemVariant(item_id=item.id, description=row["descrizione"], weight_grams=row["peso"],
+                                  owned_qty=row["posseduti"], sort_order=position)
+            db.session.add(variant)
+            variants.append((variant, row))
+        db.session.commit()
+
+        # Le foto DOPO il salvataggio: un sito che non risponde non deve
+        # far perdere l'oggetto appena scritto.
+        photo_problems = []
+        saved, problem = _photo_from_request(request.files.get("photo_file"), request.form.get("photo_url", ""), f"item_{item.id}")
+        item.has_photo = saved
+        if problem:
+            photo_problems.append(f"foto dell'oggetto: {problem}")
+        for variant, row in variants:
+            saved, problem = _photo_from_request(row.get("foto"), row.get("foto_url", ""), f"variant_{variant.id}")
+            variant.has_photo = saved
+            if problem:
+                photo_problems.append(f'foto di "{variant.description}": {problem}')
         db.session.commit()
 
         for trip in Trip.query.filter_by(owner_id=current_user.id).all():
             sync_trip_items(trip, current_user)
 
-        flash(f'Oggetto "{item.name}" aggiunto al catalogo. Ora puoi aggiungere i modelli, se ne ha.', "success")
-        # Alla pagina UNIFICATA di questo stesso oggetto (non alla lista):
-        # è lì che si gestiscono i modelli — un oggetto nuovo non poteva
-        # mai averne finché non veniva prima salvato e riaperto, un giro
-        # inutile (bug reale segnalato: "non mi viene fornita la
-        # possibilità di aggiungere nuovi modelli"). Porta con sé lo
-        # stesso contesto (viaggio/pagina di provenienza) da cui si è
-        # aperta "Nuovo oggetto".
-        return redirect(url_for("catalog.item_detail", item_id=item.id, **_nav_context_kwargs(from_trip)))
+        flash(f'Oggetto "{item.name}" aggiunto al catalogo.', "success")
+        for message in photo_problems:
+            flash(f"Non salvata la {message}", "error")
+        if photo_problems:
+            # Resta sull'oggetto appena creato, per poter riprovare con la foto.
+            return redirect(url_for("catalog.item_detail", item_id=item.id, **_nav_context_kwargs(from_trip)))
+        if from_trip:
+            return redirect(return_to)
+        return redirect(url_for("catalog.items") + f"#item-{item.id}")
 
+    for e in variant_errors:
+        flash(e, "error")
     return render_template(
-        "catalog/item_detail.html", form=form, item=None,
+        "catalog/item_detail.html", form=form, item=None, source=source,
+        new_variants=new_variants or [{}],
         from_trip=from_trip, return_to=return_to, nav_kwargs=_nav_context_kwargs(from_trip),
     )
+
+
+def _format_weight(grams):
+    """Un peso come lo si scriverebbe a mano (350,5), per ripresentarlo in un campo di testo."""
+    if grams is None:
+        return ""
+    text = f"{grams:.1f}".rstrip("0").rstrip(".")
+    return text.replace(".", ",")
 
 
 @catalog_bp.route("/oggetti/<int:item_id>", methods=["GET", "POST"])
@@ -400,6 +541,7 @@ def item_detail(item_id):
         prev_item_id=prev_item_id, next_item_id=next_item_id,
         from_trip=from_trip, return_to=return_to, nav_kwargs=_nav_context_kwargs(from_trip),
         history=history, variant_form=ItemVariantForm(),
+        upcoming_trip_count=len({ti.trip_id for ti in upcoming_trip_items_of(item)}),
     )
 
 
@@ -479,11 +621,29 @@ def edit_item(item_id):
 @catalog_bp.route("/oggetti/<int:item_id>/archivia", methods=["POST"])
 @login_required
 def toggle_archive_item(item_id):
+    """
+    Archivia o ripristina. Archiviare (v3.28.0) toglie l'oggetto SOLO dai
+    viaggi non ancora iniziati: nei viaggi conclusi e in quello in corso
+    resta com'è (prima lo toglieva il pulsante "Ricalcola", anche da un
+    viaggio in corso). Ripristinandolo, i viaggi aperti lo riprendono da
+    soli alla prossima apertura (sync_trip_items).
+    """
+    from app.utils import remove_archived_item_from_upcoming_trips
+
     item = Item.query.filter_by(id=item_id, owner_id=current_user.id).first_or_404()
     item.archived = not item.archived
+    removed_from = remove_archived_item_from_upcoming_trips(item) if item.archived else 0
     db.session.commit()
-    stato = "archiviato" if item.archived else "ripristinato nel catalogo attivo"
-    flash(f'Oggetto "{item.name}" {stato}.', "success")
+    if not item.archived:
+        flash(f'Oggetto "{item.name}" ripristinato nel catalogo attivo.', "success")
+    elif removed_from:
+        flash(
+            f'Oggetto "{item.name}" archiviato e tolto da {removed_from} '
+            f'viaggi{"o" if removed_from == 1 else ""} in programma. Nei viaggi già fatti e in quello in corso resta.',
+            "success",
+        )
+    else:
+        flash(f'Oggetto "{item.name}" archiviato. Nei viaggi già fatti resta com\'era.', "success")
     return redirect(_safe_internal_redirect_target(request.referrer) or url_for("catalog.items"))
 
 
@@ -596,31 +756,62 @@ def _send_photo(path):
     return response
 
 
-def _save_uploaded_photo(uploaded, prefix: str) -> bool:
-    """
-    Convalida e salva una foto caricata, rimuovendo prima quella
-    precedente per lo stesso prefisso (se esiste, qualunque estensione
-    avesse). Ritorna True se salvata, False se il file non era valido
-    (in quel caso ha già impostato un messaggio flash con il motivo).
-    """
+def _check_uploaded_photo(uploaded):
+    """Ritorna (valida, motivo): estensione ammessa e al massimo 10 MB."""
     if not uploaded or not uploaded.filename:
-        flash("Seleziona una foto da caricare.", "error")
-        return False
+        return False, "Seleziona una foto da caricare."
     ext = uploaded.filename.rsplit(".", 1)[-1].lower() if "." in uploaded.filename else ""
     if ext not in _ALLOWED_PHOTO_EXTENSIONS:
-        flash("Formato non supportato: usa JPG, PNG, WEBP o HEIC.", "error")
-        return False
+        return False, "Formato non supportato: usa JPG, PNG, WEBP o HEIC."
     uploaded.seek(0, 2)
     size = uploaded.tell()
     uploaded.seek(0)
     if size > 10 * 1024 * 1024:
-        flash("Foto troppo grande (massimo 10 MB).", "error")
-        return False
+        return False, "Foto troppo grande (massimo 10 MB)."
+    return True, None
 
+
+def _store_photo_file(uploaded, prefix: str) -> None:
+    """Salva una foto già controllata, togliendo prima la precedente (qualunque estensione avesse)."""
+    ext = uploaded.filename.rsplit(".", 1)[-1].lower()
     old = _existing_photo_path(prefix)
     if old:
         old.unlink(missing_ok=True)
     uploaded.save(_item_photos_dir() / f"{prefix}.{ext}")
+
+
+def _store_photo_bytes(data: bytes, ext: str, prefix: str) -> None:
+    """Come _store_photo_file, per una foto scaricata da internet (v3.28.0)."""
+    old = _existing_photo_path(prefix)
+    if old:
+        old.unlink(missing_ok=True)
+    (_item_photos_dir() / f"{prefix}.{ext}").write_bytes(data)
+
+
+def _save_uploaded_photo(uploaded, prefix: str) -> bool:
+    """
+    Convalida e salva una foto caricata. Ritorna True se salvata, False
+    se il file non era valido (in quel caso ha già impostato un messaggio
+    flash con il motivo).
+    """
+    ok, error = _check_uploaded_photo(uploaded)
+    if not ok:
+        flash(error, "error")
+        return False
+    _store_photo_file(uploaded, prefix)
+    return True
+
+
+def _save_photo_from_internet(prefix: str) -> bool:
+    """Scarica la foto all'indirizzo arrivato dal modulo (campo "indirizzo"). Come sopra, True se salvata."""
+    from app.photo_fetch import download_image, PhotoFetchError
+
+    try:
+        data, ext = download_image(request.form.get("indirizzo", ""))
+    except PhotoFetchError as exc:
+        flash(str(exc), "error")
+        return False
+    _store_photo_bytes(data, ext, prefix)
     return True
 
 
@@ -633,6 +824,32 @@ def upload_item_photo(item_id):
         db.session.commit()
         flash("Foto caricata.", "success")
     return redirect(_safe_internal_redirect_target(request.referrer) or url_for("catalog.item_detail", item_id=item.id))
+
+
+@catalog_bp.route("/oggetti/<int:item_id>/foto/da-internet", methods=["POST"])
+@login_required
+def internet_item_photo(item_id):
+    """La foto scelta con la ricerca online (v3.28.0): la scarica il server e la conserva, come una caricata."""
+    item = Item.query.filter_by(id=item_id, owner_id=current_user.id).first_or_404()
+    if _save_photo_from_internet(f"item_{item.id}"):
+        item.has_photo = True
+        db.session.commit()
+        flash("Foto scaricata e salvata.", "success")
+    return redirect(_safe_internal_redirect_target(request.referrer) or url_for("catalog.item_detail", item_id=item.id))
+
+
+@catalog_bp.route("/foto-online")
+@login_required
+def search_online_photos():
+    """
+    Risultati della ricerca di foto (v3.28.0), in JSON per la finestra
+    di scelta della pagina oggetto (static/js/item_page.js). Solo
+    anteprime e indirizzi: si scarica davvero solo la foto scelta.
+    """
+    from flask import jsonify, current_app
+    from app.photo_fetch import search_images
+
+    return jsonify(search_images(request.args.get("q", ""), current_app.config.get("BRAVE_SEARCH_API_KEY")))
 
 
 @catalog_bp.route("/oggetti/<int:item_id>/foto/rimuovi", methods=["POST"])
@@ -677,6 +894,18 @@ def upload_variant_photo(item_id, variant_id):
         variant.has_photo = True
         db.session.commit()
         flash("Foto caricata.", "success")
+    return redirect(_safe_internal_redirect_target(request.referrer) or url_for("catalog.item_detail", item_id=item.id))
+
+
+@catalog_bp.route("/oggetti/<int:item_id>/modelli/<int:variant_id>/foto/da-internet", methods=["POST"])
+@login_required
+def internet_variant_photo(item_id, variant_id):
+    item = Item.query.filter_by(id=item_id, owner_id=current_user.id).first_or_404()
+    variant = ItemVariant.query.filter_by(id=variant_id, item_id=item.id).first_or_404()
+    if _save_photo_from_internet(f"variant_{variant.id}"):
+        variant.has_photo = True
+        db.session.commit()
+        flash("Foto scaricata e salvata.", "success")
     return redirect(_safe_internal_redirect_target(request.referrer) or url_for("catalog.item_detail", item_id=item.id))
 
 

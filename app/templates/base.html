@@ -19,10 +19,11 @@
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
   <link rel="icon" href="{{ url_for('static', filename='icons/favicon.png') }}">
 
-  <!-- Font: Fraunces (titoli) + Inter (corpo/UI) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Caratteri: Fraunces (titoli) + Inter (testo), serviti dall'app
+       (vedi style.css, @font-face). Le due versioni "latin" si chiedono
+       subito, insieme al foglio di stile, invece di aspettarlo. -->
+  <link rel="preload" href="{{ url_for('static', filename='fonts/vendor/inter-v21-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="{{ url_for('static', filename='fonts/vendor/fraunces-v39-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
 
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ app_version }}">
   {% block extra_head %}{% endblock %}
@@ -212,11 +213,22 @@
   // sparse nell'app (app.js, dashboard.js, ecc.) — così ogni chiamata
   // esistente e futura a lucide.createIcons() (senza argomenti, come
   // le usano già tutte) include automaticamente anche le icone lab.
+  //
+  // v3.28.0: createIcons() ridisegnava OGNI icona della pagina, anche
+  // quelle già disegnate (che conservano l'attributo data-lucide): sulla
+  // pagina di un viaggio, centinaia di icone ricostruite a ogni pannello
+  // aperto. Ora, dopo ogni chiamata, le icone già disegnate perdono
+  // data-lucide e la chiamata successiva tocca solo quelle nuove. E
+  // l'unione delle due raccolte di icone si fa una volta sola.
   if (window.lucide && window.LUCIDE_LAB_ICONS) {
     const nativeCreateIcons = window.lucide.createIcons.bind(window.lucide);
+    let allIcons = null;
     window.lucide.createIcons = function (options) {
-      const icons = Object.assign({}, window.lucide.icons, window.LUCIDE_LAB_ICONS, (options && options.icons) || {});
-      return nativeCreateIcons(Object.assign({}, options, { icons }));
+      if (!allIcons) allIcons = Object.assign({}, window.lucide.icons, window.LUCIDE_LAB_ICONS);
+      const icons = options && options.icons ? Object.assign({}, allIcons, options.icons) : allIcons;
+      const result = nativeCreateIcons(Object.assign({}, options, { icons }));
+      document.querySelectorAll("svg[data-lucide]").forEach((svg) => svg.removeAttribute("data-lucide"));
+      return result;
     };
   }
 </script>

@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.27.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.28.0** (rilasciata 9 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,58 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.65. Oggetti completi, duplicazione, foto da internet, archiviazione (v3.28.0)
+
+Ritorno indietro: etichetta `stabile-3.27.0` (nessuna modifica al database).
+
+**Nuovo oggetto completo.** `catalog.new_item` usa la stessa pagina
+`item_detail.html` (layout a due colonne anche senza `item`). Foto e
+modelli stanno FUORI dal `<form id="item-edit-form">` ma vi appartengono
+con l'attributo `form="item-edit-form"` (modulo `multipart`). Righe dei
+modelli: campi `nuovi_modelli-<i>-{descrizione,peso,posseduti,foto,foto_url}`,
+lette da `_posted_new_variants` (righe vuote scartate, errori in
+italiano, righe ripresentate se il modulo ha errori). Macro in
+`catalog/_item_page_macros.html` (`photo_slot`, `new_variant_row`). Le
+foto si salvano DOPO il commit dell'oggetto: se una non si scarica,
+l'oggetto resta e si atterra sulla sua pagina con l'errore. Senza
+errori si torna a `catalog.items#item-<id>` o al viaggio (`da_viaggio`).
+
+**Duplica.** `?duplica=<id>` su `new_item` (solo oggetti propri):
+prefill di tutti i campi e dei modelli, nome con " (copia)", niente
+foto, niente salvato finché non si preme Salva.
+
+**Foto da internet.** `app/photo_fetch.py`: `search_images` (Openverse,
+Wikimedia Commons, Brave se `VALIGIA_BRAVE_API_KEY`), `download_image`
+(SSRF: solo http/https su porte standard, ogni IP risolto deve essere
+pubblico, connessione all'IP verificato, redirect ricontrollati, 10 MB,
+`normalise_image` con Pillow → jpg/png/webp). Rotte:
+`catalog.search_online_photos` (`/catalogo/foto-online`, JSON con chiavi
+`risultati`/`errori`), `internet_item_photo`, `internet_variant_photo`
+(campo `indirizzo`). Finestra unica `catalog/_photo_picker.html`, logica
+in `static/js/item_page.js`: modo "submit" (oggetto salvato, invia
+subito) e "fill" (oggetto nuovo, riempie il riquadro). "Incolla la foto
+copiata" usa `navigator.clipboard.read()`; se negli appunti c'è un link
+lo usa come indirizzo. Ogni foto presa dal web DEVE passare da
+`download_image`.
+
+**Archiviazione.** `utils.upcoming_trip_items_of(item)`: righe nei
+viaggi non congelati e non ancora iniziati (`trip.is_upcoming`).
+Archiviare le elimina subito (`remove_archived_item_from_upcoming_trips`);
+`resync_trip_with_catalog` toglie gli archiviati solo se il viaggio è in
+programma. Viaggi conclusi (congelati) e in corso non cambiano.
+Ripristinare: `sync_trip_items` lo rimette nei viaggi aperti.
+
+**Velocità.** Icone delle righe del workspace come `<svg><use>` da
+`trips/_row_icons.html` (`row_icon`, `row_icon_sprite`, classe
+`.icon-sprite`): ~700 icone in meno da costruire in JS su un viaggio da
+cento oggetti. Il wrapper di `lucide.createIcons` in base.html toglie
+`data-lucide` dalle SVG già disegnate (prima ogni chiamata ridisegnava
+tutta la pagina) e unisce le icone Lab una volta sola. `compact_html`
+(after_request, solo text/html) toglie i rientri, lasciando intatti
+pre/textarea/script/style. Caratteri: `static/fonts/vendor/`
+(Fraunces v39, Inter v21, latin + latin-ext, licenze OFL accanto),
+`@font-face` in cima a style.css, preload delle due "latin".
 
 ## 4.64. Il viaggio resta dove lo si è lasciato (v3.27.0)
 

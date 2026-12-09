@@ -367,6 +367,11 @@ def test_resync_trip_with_catalog_adds_reorders_and_removes_archived(app):
         a_id, b_id = a.id, b.id
 
         trip = _make_trip(admin, days=3)
+        # Viaggio in programma (da domani): dalla v3.28.0 un oggetto archiviato
+        # lascia solo i viaggi non ancora iniziati.
+        trip.start_date = date.today() + timedelta(days=1)
+        trip.end_date = date.today() + timedelta(days=3)
+        db.session.commit()
         sync_trip_items(trip, admin)
         ti_a = TripItem.query.filter_by(trip_id=trip.id, item_id=a_id).first()
         ti_b = TripItem.query.filter_by(trip_id=trip.id, item_id=b_id).first()
@@ -448,6 +453,11 @@ def test_ricalcola_route_flash_message_summarizes_all_changes(app):
         db.session.add(stale)
         db.session.commit()
         trip = _make_trip(admin, days=3)
+        # Viaggio in programma (da domani): dalla v3.28.0 un oggetto archiviato
+        # lascia solo i viaggi non ancora iniziati.
+        trip.start_date = date.today() + timedelta(days=1)
+        trip.end_date = date.today() + timedelta(days=3)
+        db.session.commit()
         trip_id = trip.id
         sync_trip_items(trip, admin)
         stale.archived = True
@@ -1852,8 +1862,9 @@ def test_nav_order_saved_and_reflected_in_page(app):
         assert admin.catalog_submenu_order[0] == "valigie"
 
     home_html = client.get("/").data.decode("utf-8")
-    idx_viaggi = home_html.find(">\n          <i data-lucide=\"plane\"")
-    idx_home = home_html.find(">\n          <i data-lucide=\"layout-grid\"")
+    # Dalla v3.28.0 l'HTML arriva senza rientri (vedi compact_html).
+    idx_viaggi = home_html.find(">\n<i data-lucide=\"plane\"")
+    idx_home = home_html.find(">\n<i data-lucide=\"layout-grid\"")
     assert 0 < idx_viaggi < idx_home
 
     # Un ordine manomesso (voce mancante) viene rifiutato.
@@ -2652,18 +2663,12 @@ def test_new_item_redirects_to_edit_page_not_list(app):
     with app.app_context():
         new_item = Item.query.filter_by(name="Oggetto redirect test").first()
         assert new_item is not None
-    # La pagina UNICA di un oggetto (vedi catalog.item_detail: non
-    # esiste più una pagina "/modifica" separata) — eventuali parametri
-    # di navigazione (qui: "ritorno", assente Referer/contesto viaggio)
-    # possono seguire in querystring, quindi si controlla il percorso.
+    # Dalla v3.28.0 foto e modelli si scelgono già nella pagina "Nuovo
+    # oggetto": dopo il salvataggio si torna al catalogo, sulla riga del
+    # nuovo oggetto (prima si atterrava sulla sua pagina per aggiungerli).
     from urllib.parse import urlparse
-    assert urlparse(resp.location).path == f"/catalogo/oggetti/{new_item.id}"
-
-    # E la pagina di atterraggio mostra davvero la sezione "Modelli" e il caricamento foto.
-    landing = client.get(resp.location)
-    body = landing.data.decode("utf-8")
-    assert "Modelli" in body
-    assert "Aggiungi una foto" in body
+    assert urlparse(resp.location).path == "/catalogo/oggetti"
+    assert resp.location.endswith(f"#item-{new_item.id}")
 
 
 def test_item_photo_upload_serve_and_delete(app, tmp_path, monkeypatch):
@@ -3114,9 +3119,12 @@ def test_item_page_two_column_layout_only_for_existing_item(app):
     assert "Zona pericolosa" in existing
     assert "Automazione quantità" not in existing
 
+    # Dalla v3.28.0 anche "Nuovo oggetto" ha le due colonne, con foto e
+    # modelli già pronti; niente zona pericolosa né storico, ovviamente.
     new = client.get("/catalogo/oggetti/nuovo").data.decode("utf-8")
-    assert 'class="item-page-layout"' not in new
-    assert "Zona pericolosa" not in new
+    assert 'class="item-page-layout"' in new
+    assert "data-new-variant-list" in new and "data-photo-slot" in new
+    assert "Zona pericolosa" not in new and "Storico nei viaggi" not in new
 
 
 def test_legacy_edit_url_redirects_to_unified_item_page(app):
@@ -3421,7 +3429,8 @@ def test_worn_quantity_stepper_uses_user_icon(app):
         sync_trip_items(trip, admin)
 
     html = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
-    assert '<span class="qty-label"><i data-lucide="user" class="icon" style="width:11px;height:11px;"></i></span>' in html
+    # Dalla v3.28.0 un disegno già pronto (trips/_row_icons.html), non più <i data-lucide>.
+    assert '<span class="qty-label"><svg class="icon icon-sprite icon-11" aria-hidden="true"><use href="#i-user"></use></svg></span>' in html
     assert '<span class="qty-label"><i data-lucide="shirt" class="icon" style="width:11px;height:11px;"></i></span>' not in html
 
 
@@ -3856,7 +3865,7 @@ def test_luggage_type_pills_use_catalog_icon_preferences(app):
 
     # Icone di default: coincidono con i nomi già cablati in precedenza.
     html_default = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
-    assert 'data-luggage-type-filter="cabina">\n      <i data-lucide="briefcase"' in html_default
+    assert 'data-luggage-type-filter="cabina">\n<i data-lucide="briefcase"' in html_default
     assert '<div class="filters-label">Valigia</div>' in html_default  # dalla v3.26.0 dentro il pannello "Filtri"
 
     # Personalizzate: la pillola deve riflettere la nuova scelta.
@@ -3869,9 +3878,9 @@ def test_luggage_type_pills_use_catalog_icon_preferences(app):
         db.session.commit()
 
     html_custom = client.get(f"/viaggi/{trip_id}").data.decode("utf-8")
-    assert 'data-luggage-type-filter="cabina">\n      <i data-lucide="luggage"' in html_custom
-    assert 'data-luggage-type-filter="stiva">\n      <i data-lucide="container"' in html_custom
-    assert 'data-luggage-type-filter="zaino">\n      <i data-lucide="shopping-bag"' in html_custom
+    assert 'data-luggage-type-filter="cabina">\n<i data-lucide="luggage"' in html_custom
+    assert 'data-luggage-type-filter="stiva">\n<i data-lucide="container"' in html_custom
+    assert 'data-luggage-type-filter="zaino">\n<i data-lucide="shopping-bag"' in html_custom
 
 
 def test_calendar_per_day_item_excluded_from_further_days_once_units_used_up(app):

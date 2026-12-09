@@ -94,6 +94,11 @@ class Config:
     ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "admin")
     ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin")
 
+    # Ricerca delle foto degli oggetti (v3.28.0, vedi app/photo_fetch.py):
+    # facoltativa, con questa chiave si cercano anche le foto dei
+    # prodotti tramite Brave Search. Senza, solo servizi gratuiti.
+    BRAVE_SEARCH_API_KEY = os.environ.get("VALIGIA_BRAVE_API_KEY", "").strip() or None
+
     # Numero di "cambi extra" di default per gli oggetti con regola
     # "per giorno" (es. mutande/calzini): giorni_viaggio + questo valore.
     DEFAULT_PER_DAY_EXTRA = 1
@@ -145,7 +150,7 @@ class Config:
     # container in esecuzione è stato davvero aggiornato all'ultima build
     # (senza dover controllare log o entrare in SSH). Va aggiornata ad
     # ogni release insieme a CHANGELOG.md — vedi CONTEXT.md, sezione 9.
-    APP_VERSION = "3.27.0"
+    APP_VERSION = "3.28.0"
 
 
 class DevelopmentConfig(Config):
