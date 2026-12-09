@@ -1,5 +1,7 @@
 {% extends "base.html" %}
 {% from "_macros.html" import item_icon_or_emoji %}
+
+{% from "catalog/_item_page_macros.html" import photo_slot, new_variant_row %}
 {% block title %}{{ 'Modifica "%s"' % item.name if item else 'Nuovo oggetto' }} — {{ app_name }}{% endblock %}
 {% block content %}
 
@@ -11,6 +13,8 @@
       <span class="color-dot" style="background:{{ item.category.color }};"></span>
       {{ item.category.name }}
       {% if item.archived %}<span class="status-pill status-pill--grigio" style="margin-left:8px;">Archiviato</span>{% endif %}
+      {% elif source %}
+      Copia di "{{ source.name }}": ci sono già tutte le sue informazioni tranne le foto. Cambia quello che serve e salva.
       {% else %}
       Definisci come questo oggetto si comporta in tutti i tuoi viaggi.
       {% endif %}
@@ -29,6 +33,9 @@
         Successivo <i data-lucide="chevron-right" class="icon"></i>
       </a>
       {% endif %}
+      <a href="{{ url_for('catalog.new_item', duplica=item.id, **nav_kwargs) }}" class="btn btn-ghost btn-sm" title="Nuovo oggetto con le stesse informazioni (senza foto)">
+        <i data-lucide="copy" class="icon"></i> Duplica
+      </a>
       {% endif %}
       <a href="{{ return_to }}" class="btn btn-ghost btn-sm">
         <i data-lucide="{{ 'arrow-left' if from_trip else 'package' }}" class="icon"></i>
@@ -52,7 +59,7 @@
   </div>
 </div>
 
-<div class="{{ 'item-page-layout' if item else '' }}">
+<div class="item-page-layout">
   <div class="card" style="max-width:560px;">
     {% if item %}
     <div class="item-photo-widget" style="margin-bottom:20px;">
@@ -73,6 +80,11 @@
             <i data-lucide="camera" class="icon"></i> {{ 'Cambia foto' if item.has_photo else 'Aggiungi una foto' }}
           </button>
         </form>
+        <button type="button" class="btn btn-ghost btn-sm" data-photo-picker data-picker-mode="submit"
+                data-picker-action="{{ url_for('catalog.internet_item_photo', item_id=item.id) }}"
+                data-picker-file-input="#item-photo-input" data-picker-query="{{ item.name }}">
+          <i data-lucide="image-down" class="icon"></i> Cerca online
+        </button>
         {% if item.has_photo %}
         <form method="post" action="{{ url_for('catalog.remove_item_photo', item_id=item.id) }}" onsubmit="return confirm('Rimuovere la foto di questo oggetto?');">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -81,8 +93,13 @@
         {% endif %}
       </div>
     </div>
+    {% else %}
+    <div style="margin-bottom:20px;">
+      {{ photo_slot('photo_file', 'photo_url', request.form.get('photo_url', '') if request.method == 'POST' else '') }}
+    </div>
     {% endif %}
-    <form method="post" novalidate id="item-edit-form" autocomplete="off">
+    <form method="post" novalidate id="item-edit-form" autocomplete="off" enctype="multipart/form-data">
+      {% if source %}<input type="hidden" name="duplica" value="{{ source.id }}">{% endif %}
       {{ form.hidden_tag() }}
       {% for key, value in nav_kwargs.items() %}
       <input type="hidden" name="{{ key }}" value="{{ value }}">
@@ -146,7 +163,7 @@
           {% if item %}
           <p class="hint">Se questo oggetto esiste in più varianti diverse tra loro (es. camicie di taglio diverso, ciascuna col proprio peso), gestiscile nella sezione "Modelli" di questa pagina invece di un peso unico qui sopra: il peso di ciascun modello prende il sopravvento su quello impostato in questo modulo.</p>
           {% else %}
-          <p class="hint">Se questo oggetto esisterà in più varianti diverse tra loro (es. camicie di taglio diverso), potrai gestirle come "modelli" (ciascuna col proprio peso e la propria foto) subito dopo aver salvato — l'oggetto ti riporta qui.</p>
+          <p class="hint">Se questo oggetto esiste in più varianti diverse tra loro (es. camicie di taglio diverso), scrivile nella sezione "Modelli" di questa pagina, ciascuna col proprio peso e la propria foto.</p>
           {% endif %}
         </div>
 
@@ -174,17 +191,20 @@
       <h3 style="font-size:15px; margin-bottom:14px;">Zona pericolosa</h3>
       <p class="text-sm text-muted" style="margin-bottom:14px;">
         {% if item.trip_items and not item.archived %}
-        Questo oggetto è presente in {{ item.trip_items | length }} viaggi: archivialo per poterlo
-        eliminare definitivamente.
+        Archiviandolo non comparirà più nei nuovi viaggi{% if upcoming_trip_count == 1 %} e verrà tolto
+        dal viaggio in programma che lo contiene{% elif upcoming_trip_count %} e verrà tolto dai
+        {{ upcoming_trip_count }} viaggi in programma che lo contengono{% endif %}. Nei viaggi già fatti e in
+        quello in corso resta com'è. Per eliminarlo definitivamente va prima archiviato.
         {% elif item.trip_items %}
-        Questo oggetto è ancora presente in {{ item.trip_items | length }} viaggi passati: eliminarlo
-        definitivamente lo rimuove anche da quelli, in modo irreversibile.
+        Archiviato: resta nei viaggi già fatti in cui compare. Eliminandolo definitivamente sparisce anche
+        dai viaggi non ancora conclusi; in quelli conclusi resta com'era.
         {% else %}
         Questo oggetto non è collegato a nessun viaggio: puoi eliminarlo definitivamente.
         {% endif %}
       </p>
       <div class="flex gap-sm" style="flex-wrap:wrap;">
-        <form method="post" action="{{ url_for('catalog.toggle_archive_item', item_id=item.id) }}">
+        <form method="post" action="{{ url_for('catalog.toggle_archive_item', item_id=item.id) }}"
+              {% if upcoming_trip_count and not item.archived %}onsubmit="return confirm({{ ('Archiviandolo verrà tolto da ' ~ upcoming_trip_count ~ (' viaggio' if upcoming_trip_count == 1 else ' viaggi') ~ ' in programma, insieme alle quantità già inserite lì. I viaggi già fatti non cambiano. Continuare?') | tojson | forceescape }});"{% endif %}>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="btn btn-ghost btn-sm">
             <i data-lucide="{{ 'rotate-ccw' if item.archived else 'archive' }}" class="icon"></i>
@@ -236,6 +256,11 @@
                   <i data-lucide="camera" class="icon"></i>
                 </button>
               </form>
+              <button type="button" class="btn btn-ghost btn-sm" title="Cerca una foto online" data-photo-picker data-picker-mode="submit"
+                      data-picker-action="{{ url_for('catalog.internet_variant_photo', item_id=item.id, variant_id=v.id) }}"
+                      data-picker-file-input="#variant-photo-input-{{ v.id }}" data-picker-query="{{ item.name }} {{ v.description }}">
+                <i data-lucide="image-down" class="icon"></i>
+              </button>
               <a href="{{ url_for('catalog.edit_variant', item_id=item.id, variant_id=v.id, **nav_kwargs) }}" class="btn btn-ghost btn-sm"><i data-lucide="pencil" class="icon"></i></a>
               <form method="post" action="{{ url_for('catalog.delete_variant', item_id=item.id, variant_id=v.id) }}" style="display:inline;"
                     onsubmit="return confirm({{ ('Eliminare il modello "' ~ v.description ~ '"? Le quantità già specificate nei viaggi ancora aperti andranno perse; i viaggi conclusi restano com\'erano.') | tojson | forceescape }});">
@@ -294,12 +319,36 @@
       {% endif %}
     </div>
   </div>
+  {% else %}
+  <div class="item-page-details">
+    <div class="card">
+      <div class="flex-between" style="margin-bottom:10px; gap:12px; flex-wrap:wrap;">
+        <h3 style="font-size:15px;">Modelli</h3>
+        <span class="text-sm text-muted">Facoltativo</span>
+      </div>
+      <p class="text-sm text-muted" style="margin-bottom:14px;">
+        Per oggetti con varianti diverse (es. camicie, pantaloni): nei viaggi ti chiederà quanti ne porti di
+        ciascun modello, col suo peso. Lascia vuote le righe che non ti servono.
+      </p>
+      <div class="new-variant-head" aria-hidden="true"><span></span><span>Modello</span><span>Peso (g)</span><span>Quanti</span><span></span></div>
+      <div data-new-variant-list>
+        {% for row in new_variants %}{{ new_variant_row(loop.index0, row) }}{% endfor %}
+      </div>
+      <template data-new-variant-template>{{ new_variant_row('__i__', {}) }}</template>
+      <button type="button" class="btn btn-ghost btn-sm" data-add-variant-row style="margin-top:10px;">
+        <i data-lucide="plus" class="icon"></i> Aggiungi un altro modello
+      </button>
+    </div>
+  </div>
   {% endif %}
 </div>
+
+{% include "catalog/_photo_picker.html" %}
 {% endblock %}
 
 {% block extra_scripts %}
 <script src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', filename='js/item_page.js') }}?v={{ app_version }}"></script>
 <script>
   // Mostra solo il campo pertinente alla regola di quantità selezionata.
   function syncRuleFields() {

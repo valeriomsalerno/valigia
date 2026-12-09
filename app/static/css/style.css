@@ -1,3 +1,46 @@
+/* -------------------------------------------------------------------------
+   Caratteri serviti dall'app stessa (v3.28.0)
+   -------------------------------------------------------------------------
+   Prima arrivavano da Google Fonts: a ogni apertura il telefono chiedeva
+   il foglio dei caratteri a un altro sito prima di poter disegnare il
+   testo. Ora sono in static/fonts/vendor/ (Fraunces e Inter, licenza
+   SIL Open Font License, testi accanto ai file), validi un anno come
+   gli altri file statici con la versione nel nome. Solo alfabeto latino
+   e latino esteso (lettere come "ō" di Kyōto). File variabili: un solo
+   file per tutti i pesi. */
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("../fonts/vendor/fraunces-v39-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-weight: 500 700;
+  font-display: swap;
+  src: url("../fonts/vendor/fraunces-v39-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/vendor/inter-v21-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/vendor/inter-v21-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 /* ============================================================================
    style.css
    =========
@@ -2277,3 +2320,85 @@ body.editing-table-columns .col-resize-handle { display: block; }
 
 /* "Schermo acceso" attivo: un piccolo sole accanto ai tre puntini. */
 .trip-nav-awake { width: 14px !important; height: 14px !important; color: var(--brass-600); margin-left: 2px; }
+
+/* Icone delle righe del viaggio come disegni già pronti (v3.28.0, vedi
+   trips/_row_icons.html): stesso aspetto delle icone Lucide. */
+.icon-sprite { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon.icon-11 { width: 11px; height: 11px; }
+.icon.icon-12 { width: 12px; height: 12px; }
+.icon.icon-14 { width: 14px; height: 14px; }
+
+/* -------------------------------------------------------------------------
+   Pagina oggetto: foto prima del salvataggio, modelli, ricerca online (v3.28.0)
+   ------------------------------------------------------------------------- */
+.photo-slot { display: flex; align-items: center; gap: 14px; }
+.photo-slot--small { gap: 6px; }
+.photo-slot--small .item-photo-actions { flex-direction: row; gap: 2px; }
+.photo-slot--small .item-photo-actions .btn { padding: 5px 6px; }
+.photo-slot .item-photo-thumb img { width: 100%; height: 100%; object-fit: contain; }
+
+.new-variant-head,
+.new-variant-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+.new-variant-head { display: none; }
+.new-variant-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.new-variant-fields { display: grid; grid-template-columns: minmax(0, 1fr) 84px 64px; gap: 6px; }
+.new-variant-fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  font-size: 16px; /* sotto i 16px Safari su iPhone ingrandisce la pagina al tocco */
+}
+/* Telefono stretto: foto e pulsanti sopra, i tre campi sotto. */
+@media (max-width: 520px) {
+  .new-variant-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .new-variant-row .photo-slot { grid-column: 1 / 2; }
+  .new-variant-fields { grid-column: 1 / -1; grid-row: 2; grid-template-columns: minmax(0, 1fr) 76px 56px; }
+}
+
+.photo-picker {
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 18px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  box-shadow: var(--shadow-pop);
+}
+.photo-picker::backdrop { background: rgba(15, 28, 48, 0.55); }
+.photo-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.photo-picker-head h2 { font-size: 18px; }
+.photo-picker-search { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.photo-picker-search .search-field { flex: 1; }
+.photo-picker-search input { font-size: 16px; }
+.photo-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 10px 0 16px;
+}
+.photo-picker-result {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--ivory);
+  overflow: hidden;
+  cursor: pointer;
+}
+.photo-picker-result:hover, .photo-picker-result:focus-visible { border-color: var(--brass-600); outline: 2px solid var(--brass-600); }
+.photo-picker-result img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.photo-picker-other { border-top: 1px solid var(--line); padding-top: 12px; }
+.photo-picker-other ol { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+.photo-picker-url { display: flex; gap: 8px; }
+.photo-picker-url input {
+  flex: 1; min-width: 0; padding: 8px 10px; font-size: 16px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper);
+}

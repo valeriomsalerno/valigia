@@ -1,0 +1,51 @@
+{#
+  Finestra "Cerca una foto online" (v3.28.0), una sola per pagina:
+  la aprono i pulsanti con data-photo-picker (vedi static/js/item_page.js).
+  Tre strade, perché nessun servizio gratuito trova tutto:
+  1. la ricerca qui dentro (Openverse, Wikimedia Commons e, se
+     configurata, Brave — vedi app/photo_fetch.py);
+  2. Google Immagini in un'altra scheda, poi "Copia" sulla foto e
+     "Incolla la foto copiata" qui;
+  3. l'indirizzo di un'immagine incollato a mano.
+  In ogni caso la foto finisce salvata sul server, non resta un link.
+#}
+<dialog class="photo-picker" data-photo-picker-dialog aria-labelledby="photo-picker-title">
+  <div class="photo-picker-head">
+    <h2 id="photo-picker-title">Cerca una foto online</h2>
+    <button type="button" class="btn btn-ghost btn-sm" data-picker-close aria-label="Chiudi">
+      <i data-lucide="x" class="icon"></i>
+    </button>
+  </div>
+
+  <form class="photo-picker-search" data-picker-form role="search">
+    <div class="search-field">
+      <i data-lucide="search" class="icon"></i>
+      <input type="search" data-picker-query-input placeholder="Cosa cerchi?" aria-label="Cosa cerchi"
+             autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search">
+    </div>
+    <button type="submit" class="btn btn-primary btn-sm">Cerca</button>
+  </form>
+
+  <p class="text-sm text-muted" data-picker-status aria-live="polite"></p>
+  <div class="photo-picker-grid" data-picker-results></div>
+
+  <div class="photo-picker-other">
+    <p class="text-sm" style="font-weight:600; margin-bottom:6px;">Non trovi quella giusta?</p>
+    <ol class="text-sm text-muted">
+      <li>
+        Cerca su <a href="https://www.google.com/search?tbm=isch" target="_blank" rel="noopener noreferrer" data-picker-google>Google Immagini</a>,
+        apri la foto, tienila premuta e scegli <strong>Copia</strong>.
+      </li>
+      <li>Torna qui e tocca:
+        <button type="button" class="btn btn-brass btn-sm" data-picker-paste>
+          <i data-lucide="clipboard-paste" class="icon"></i> Incolla la foto copiata
+        </button>
+      </li>
+    </ol>
+    <div class="photo-picker-url">
+      <input type="url" data-picker-url placeholder="Oppure incolla l'indirizzo di un'immagine" aria-label="Indirizzo di un'immagine"
+             autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="url">
+      <button type="button" class="btn btn-ghost btn-sm" data-picker-use-url>Usa</button>
+    </div>
+  </div>
+</dialog>

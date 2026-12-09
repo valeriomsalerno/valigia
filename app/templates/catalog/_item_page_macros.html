@@ -1,0 +1,41 @@
+{# Un riquadro foto da riempire PRIMA di salvare (pagina Nuovo oggetto,
+   v3.28.0): file dal telefono, foto trovata online (indirizzo nel campo
+   nascosto, la scarica il server al salvataggio) o incollata. Il
+   comportamento è in static/js/item_page.js. #}
+{% macro photo_slot(file_name, url_name, url_value='', small=false) %}
+<div class="photo-slot {{ 'photo-slot--small' if small }}" data-photo-slot>
+  <div class="{{ 'item-photo-thumb' if small else 'item-photo-preview' }} {{ 'has-photo' if url_value }}" data-photo-slot-preview>
+    {% if url_value %}<img src="{{ url_value }}" alt="" referrerpolicy="no-referrer">{% else %}<i data-lucide="image" class="icon"></i>{% endif %}
+  </div>
+  <input type="file" name="{{ file_name }}" accept="image/*" form="item-edit-form" hidden data-photo-slot-file>
+  <input type="hidden" name="{{ url_name }}" value="{{ url_value }}" form="item-edit-form" data-photo-slot-url>
+  <div class="item-photo-actions">
+    <button type="button" class="btn btn-ghost btn-sm" data-photo-slot-choose title="Scatta o scegli una foto">
+      <i data-lucide="camera" class="icon"></i>{% if not small %} Scatta o scegli{% endif %}
+    </button>
+    <button type="button" class="btn btn-ghost btn-sm" data-photo-picker data-picker-mode="fill" title="Cerca una foto online">
+      <i data-lucide="image-down" class="icon"></i>{% if not small %} Cerca online{% endif %}
+    </button>
+    <button type="button" class="btn btn-ghost btn-sm" data-photo-slot-clear title="Togli la foto" style="{{ '' if url_value else 'display:none;' }}">
+      <i data-lucide="x" class="icon"></i>
+    </button>
+  </div>
+</div>
+{% endmacro %}
+
+{% macro new_variant_row(i, row) %}
+<div class="new-variant-row" data-new-variant-row>
+  {{ photo_slot('nuovi_modelli-' ~ i ~ '-foto', 'nuovi_modelli-' ~ i ~ '-foto_url', row.foto_url or '', small=true) }}
+  <div class="new-variant-fields">
+    <input type="text" name="nuovi_modelli-{{ i }}-descrizione" form="item-edit-form" value="{{ row.descrizione or '' }}"
+           maxlength="200" placeholder="Es. Camicia bianca elegante" aria-label="Nome del modello" data-variant-description autocomplete="off">
+    <input type="text" name="nuovi_modelli-{{ i }}-peso" form="item-edit-form" value="{{ row.peso_testo or '' }}"
+           inputmode="decimal" placeholder="Peso (g)" aria-label="Peso in grammi" autocomplete="off">
+    <input type="number" name="nuovi_modelli-{{ i }}-posseduti" form="item-edit-form" value="{{ row.posseduti_testo or '1' }}"
+           min="0" max="999" inputmode="numeric" aria-label="Quanti ne possiedi" title="Quanti ne possiedi">
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm" data-remove-variant-row title="Togli questo modello" aria-label="Togli questo modello">
+    <i data-lucide="trash-2" class="icon"></i>
+  </button>
+</div>
+{% endmacro %}

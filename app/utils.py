@@ -273,6 +273,24 @@ def recompute_automatic_quantities(trip: Trip, user: User) -> int:
     return updated
 
 
+def upcoming_trip_items_of(item: Item) -> list:
+    """
+    Le righe di `item` nei viaggi NON ANCORA INIZIATI (v3.28.0): le sole
+    che l'archiviazione toglie. Un viaggio concluso è storia (congelato,
+    vedi freeze_trip), uno in corso è già in valigia: archiviare l'iPhone
+    vecchio perché se n'è comprato uno nuovo non deve farlo sparire da lì.
+    """
+    return [ti for ti in item.trip_items if ti.trip is not None and not ti.trip.is_frozen and ti.trip.is_upcoming]
+
+
+def remove_archived_item_from_upcoming_trips(item: Item) -> int:
+    """Toglie un oggetto appena archiviato dai viaggi in programma. Ritorna quanti viaggi ha toccato."""
+    rows = upcoming_trip_items_of(item)
+    for ti in rows:
+        db.session.delete(ti)
+    return len({ti.trip_id for ti in rows})
+
+
 def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
     """
     Tutto quello che il pulsante "Ricalcola" del workspace di un viaggio
@@ -287,7 +305,8 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
        del workspace, richiamarla qui è innocuo);
     2. rimuove dal viaggio quelli il cui oggetto di catalogo è stato
        nel frattempo archiviato (bug reale segnalato: restavano lì
-       per sempre, anche una volta archiviati);
+       per sempre, anche una volta archiviati) — solo se il viaggio non
+       è ancora iniziato (v3.28.0);
     3. riallinea l'ordine di TUTTI gli oggetti del viaggio a quello
        attuale del catalogo (un oggetto riordinato nel Catalogo DOPO
        essere stato aggiunto al viaggio restava nella vecchia
@@ -320,7 +339,9 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
             # Riga rimasta da quando il viaggio era concluso (oggetto poi
             # eliminato dal catalogo): è storico, non si tocca.
             continue
-        if ti.item.archived:
+        # Un oggetto archiviato lascia solo i viaggi non ancora iniziati
+        # (v3.28.0, vedi upcoming_trip_items_of): in un viaggio in corso resta.
+        if ti.item.archived and trip.is_upcoming:
             db.session.delete(ti)
             removed += 1
         else:

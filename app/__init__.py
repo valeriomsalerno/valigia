@@ -10,6 +10,7 @@ l'inizializzazione dal semplice import del pacchetto.
 """
 
 import os
+import re
 from datetime import date, datetime
 
 from flask import Flask
@@ -82,6 +83,7 @@ def create_app(config_name: str | None = None) -> Flask:
 
     # --- Tempi di risposta e cache dei file statici (v3.26.1) ---------------
     _register_request_timing(app)
+    _register_html_compaction(app)
 
     # --- Comandi CLI personalizzati -----------------------------------------
     from app.cli import register_cli
@@ -285,6 +287,37 @@ def _register_request_timing(app: Flask) -> None:
         response.headers["Server-Timing"] = f'app;dur={ms:.0f}, db;desc="{queries} query"'
         if ms >= app.config.get("SLOW_REQUEST_MS", 500):
             app.logger.warning("Pagina lenta: %s %s %.0f ms (%d query)", request.method, request.path, ms, queries)
+        return response
+
+
+_HTML_INDENT = re.compile(r"<(pre|textarea|script|style)\b[\s\S]*?</\1\s*>|\n\s+", re.IGNORECASE)
+
+
+def compact_html(html: str) -> str:
+    """
+    Toglie i rientri a inizio riga e le righe vuote dall'HTML (v3.28.0).
+    I template sono indentati per essere leggibili, e nella pagina di un
+    viaggio con un centinaio di oggetti quegli spazi erano più di un
+    terzo dei byte che il telefono doveva leggere. Resta un a capo dove
+    ce n'era uno, quindi il testo si vede identico (per l'HTML un a capo
+    è uno spazio come gli altri). Intatti <pre>, <textarea> (le note
+    scritte dall'utente), <script> e <style>.
+    """
+    return _HTML_INDENT.sub(lambda m: m.group(0) if m.group(1) else "\n", html)
+
+
+def _register_html_compaction(app: Flask) -> None:
+    from flask import request
+
+    @app.after_request
+    def _compact(response):
+        if (
+            response.mimetype == "text/html"
+            and not response.direct_passthrough
+            and not response.is_streamed
+            and request.endpoint != "static"
+        ):
+            response.set_data(compact_html(response.get_data(as_text=True)))
         return response
 
 

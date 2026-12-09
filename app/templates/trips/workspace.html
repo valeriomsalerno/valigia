@@ -1,9 +1,11 @@
 {% extends "base.html" %}
+{% from "trips/_row_icons.html" import row_icon, row_icon_sprite %}
 {% from "_macros.html" import item_icon_or_emoji %}
 {% from "trips/_trip_nav.html" import trip_nav with context %}
 {% block title %}{{ trip.destination }} — {{ app_name }}{% endblock %}
 
 {% block content %}
+{{ row_icon_sprite() }}
 
 {% if not is_owner %}
 <div class="flex" style="justify-content:flex-end; margin-bottom:10px;">
@@ -214,7 +216,7 @@
 
         {% if not frozen %}
         <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true">
-          <i data-lucide="grip-vertical" class="icon"></i>
+          {{ row_icon('grip-vertical') }}
         </span>
         {% endif %}
 
@@ -236,7 +238,7 @@
 
         <div class="qty-groups">
           <div class="qty-stepper qty-stepper--target" data-trip-item-id="{{ ti.id }}" title="Obiettivo per questo viaggio">
-            <span class="qty-label"><i data-lucide="target" class="icon" style="width:11px;height:11px;"></i></span>
+            <span class="qty-label">{{ row_icon('target', 'icon-11') }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.target_qty if ti.target_qty is not none else '' }}" placeholder="—" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
@@ -277,25 +279,25 @@
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.qty_for_luggage(tl.id) }}" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
-            {% if ti.has_luggage_mismatch(tl.id) %}<i data-lucide="alert-triangle" class="icon mismatch-flag"></i>{% endif %}
+            {% if ti.has_luggage_mismatch(tl.id) %}{{ row_icon('alert-triangle', 'mismatch-flag') }}{% endif %}
           </div>
           {% endfor %}
           {% endif %}
 
           <div class="qty-stepper qty-stepper--worn" data-trip-item-id="{{ ti.id }}" title="Quante unità le indossi direttamente (non vanno in valigia)">
-            <span class="qty-label"><i data-lucide="user" class="icon" style="width:11px;height:11px;"></i></span>
+            <span class="qty-label">{{ row_icon('user', 'icon-11') }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.indossato_qty }}" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
           </div>
 
           <span class="qty-overflow-warning" title="La somma nelle valigie e indossato supera l'obiettivo impostato">
-            <i data-lucide="alert-triangle" class="icon" style="width:12px;height:12px;"></i> oltre l'obiettivo
+            {{ row_icon('alert-triangle', 'icon-12') }} oltre l'obiettivo
           </span>
 
           <div class="missing-stepper" data-trip-item-id="{{ ti.id }}" data-active="{{ 'true' if ti.missing_qty > 0 else 'false' }}"
                title="Quante unità mancano da acquistare">
-            <span class="cart-icon"><i data-lucide="shopping-cart" class="icon" style="width:14px;height:14px;"></i></span>
+            <span class="cart-icon">{{ row_icon('shopping-cart', 'icon-14') }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci">−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.missing_qty }}">
             <button type="button" data-step="1" aria-label="Aumenta">+</button>
@@ -304,7 +306,7 @@
 
         <div class="toggle-group">
           <button type="button" class="info-btn" title="Dettagli">
-            <i data-lucide="info" class="icon"></i>
+            {{ row_icon('info') }}
           </button>
         </div>
 

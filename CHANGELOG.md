@@ -8,36 +8,46 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.27.0 — 9 dicembre 2026 — Il viaggio resta dove l'hai lasciato
+## v3.28.0 — 9 dicembre 2026 — Oggetti completi e foto da internet
 
 Nessuna modifica al database: per tornare indietro basta reinstallare la
-versione precedente (etichetta `stabile-3.26.1`).
+versione precedente (etichetta `stabile-3.27.0`).
 
-### L'app riparte dove eri
+### Un oggetto nuovo si scrive tutto in una volta
 
-Quando lo schermo si spegne, iOS a volte chiude l'app; riaprendola si
-tornava alla Home e all'inizio della lista. Ora:
+La pagina **Nuovo oggetto** ha già foto e **Modelli**: li scegli prima di
+salvare, senza dover salvare e riaprire. Dopo il salvataggio torni al
+catalogo (o al viaggio da cui eri partito).
 
-- riaprendo l'app dalla schermata Home torni all'ultima pagina aperta
-  nelle ultime 12 ore (anche nella scheda Spesa);
-- nel viaggio ritrovi la stessa altezza nella lista, la stessa categoria
-  e gli stessi filtri, anche dopo che iOS ha chiuso l'app.
+### Duplica
 
-Il tocco su "Valigia" in alto, dentro l'app, porta sempre alla Home.
+Nella pagina di un oggetto, **Duplica** apre un oggetto nuovo con già
+tutte le informazioni di quello (nome con "(copia)", categoria, regole,
+peso, note, modelli), tranne le foto. Niente viene salvato finché non
+premi "Salva oggetto".
 
-### Schermo sempre acceso
+### Foto da internet
 
-Nel menu **⋯** del viaggio, **Tieni lo schermo acceso**: mentre fai la
-valigia lo schermo non si spegne, quindi l'app non va in pausa. Un
-piccolo sole accanto ai tre puntini dice che è attivo. Vale finché sei
-sul viaggio; dopo 30 minuti senza tocchi lo schermo può di nuovo
-spegnersi, per la batteria. Compare solo se il telefono lo permette.
+Accanto a ogni foto (oggetto e modelli, anche in un oggetto nuovo)
+c'è **Cerca online**: cerchi, tocchi la foto e il server la scarica e
+la conserva, come se l'avessi caricata tu. Se la ricerca non trova
+quella giusta, la stessa finestra spiega come prenderla da Google
+Immagini: tieni premuta la foto, "Copia", poi **Incolla la foto
+copiata**. Oppure incolli l'indirizzo dell'immagine.
 
-### Più spazio sul telefono
+### Archiviare non tocca i viaggi già fatti
 
-- Tolta la barra di navigazione in basso (tutto resta nel menu in alto,
-  compreso "Prossimo viaggio").
-- La barra in alto non resta più fissa: scorre via con la pagina. Per
-  tornare su, un tocco sull'ora in cima allo schermo.
+Archiviando un oggetto (per esempio l'iPhone vecchio) sparisce solo dai
+viaggi **non ancora iniziati**. Nei viaggi già fatti e in quello in
+corso resta com'era. Prima lo toglieva "Ricalcola", anche da un viaggio
+in corso.
 
-Vedi `CONTEXT.md`, sezione 4.64.
+### Più veloce
+
+- La pagina del viaggio è più leggera: le icone di ogni riga arrivano
+  già disegnate, e aprire un pannello non ridisegna più tutte le icone
+  della pagina.
+- Le pagine arrivano senza gli spazi di formattazione.
+- I caratteri sono serviti dall'app stessa, non più da Google.
+
+Vedi `CONTEXT.md`, sezione 4.65.

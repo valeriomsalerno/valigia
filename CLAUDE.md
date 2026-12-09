@@ -51,6 +51,12 @@ node tests/manual_js_checks/verify_stepper_and_offline_queue.js
 - **Stato da conservare sul telefono** (posizione, filtri): salvalo
   anche a `visibilitychange` hidden, in localStorage; iOS chiude l'app
   senza mandare `beforeunload` e alla riapertura sessionStorage è vuoto.
+- **Icone nelle righe del workspace**: `row_icon(...)` da
+  `trips/_row_icons.html`, non `<i data-lucide>` (centinaia di righe).
+- **Foto prese dal web**: sempre e solo `app.photo_fetch.download_image`
+  (controlli contro indirizzi della rete locale, dimensione, formato).
+- **Archiviazione**: tocca solo i viaggi non ancora iniziati
+  (`utils.upcoming_trip_items_of`); conclusi e in corso non cambiano.
 - **Redirect**: una destinazione che arriva dal browser (`next`,
   `ritorno`, Referer) passa da `app.access.safe_redirect_target`.
 - **Jinja**: non chiamare `items`, `keys` o `values` le chiavi di un
