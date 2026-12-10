@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.28.0** (rilasciata 9 dicembre 2026). Changelog
+**Versione corrente: v3.28.1** (rilasciata 10 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,28 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.66. Ricerca delle foto in italiano (v3.28.1)
+
+Ritorno indietro: etichetta `stabile-3.28.0` (nessuna modifica al database).
+
+Openverse e Wikimedia Commons hanno descrizioni quasi solo inglesi:
+"calze di spugna" dava zero risultati, "terry socks" una trentina.
+`photo_fetch.search_images` ora calcola UNA volta, prima di avviare i
+servizi in parallelo, i tentativi `_free_queries(query)`:
+
+1. la traduzione inglese (`translate_to_english`, MyMemory, gratuito e
+   senza chiave, `lru_cache`);
+2. le parole originali (un nome di marca si trova così com'è);
+3. il nome principale: l'ultima parola della traduzione ("socks") o, se
+   la traduzione non c'è, la prima parola italiana ("calze").
+
+`_search_free` prova i tentativi in ordine e si ferma al primo che trova
+qualcosa, separatamente per ciascun servizio. Brave (se c'è la chiave)
+riceve la ricerca originale: capisce l'italiano. Se MyMemory non
+risponde, risponde con un errore o con l'avviso di quota finita
+("MYMEMORY WARNING..."), si cerca con le parole originali. Test in fondo
+a `tests/test_v3_28.py`.
 
 ## 4.65. Oggetti completi, duplicazione, foto da internet, archiviazione (v3.28.0)
 

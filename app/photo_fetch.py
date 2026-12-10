@@ -16,7 +16,8 @@ Due cose da sapere:
    VALIGIA_BRAVE_API_KEY, si interroga per prima anche la ricerca
    immagini di Brave, che trova le foto dei prodotti. Per tutto il resto
    la pagina offre "Incolla la foto copiata" (da Google Immagini o da
-   qualunque sito) e "Incolla un indirizzo".
+   qualunque sito) e "Incolla un indirizzo". Openverse e Commons parlano
+   inglese: la ricerca viene prima tradotta (translate_to_english).
 
 2. Scaricare un indirizzo scritto da un utente, dal server, è un rischio
    noto (SSRF): un indirizzo come http://192.168.1.1/ farebbe parlare il
@@ -29,6 +30,8 @@ Due cose da sapere:
 
 from __future__ import annotations
 
+import functools
+import html
 import http.client
 import io
 import ipaddress
@@ -231,6 +234,67 @@ def _search_brave(query: str, api_key: str) -> list[dict]:
     return results
 
 
+@functools.lru_cache(maxsize=256)
+def translate_to_english(query: str) -> str:
+    """
+    Traduce in inglese il nome di un oggetto per Openverse e Commons.
+
+    Perché (v3.28.1): i due servizi gratuiti descrivono le foto quasi solo
+    in inglese. "calze di spugna" trovava ZERO foto, "terry socks" ne
+    trova una trentina. Usa MyMemory (gratuito, senza registrazione, alcune
+    migliaia di caratteri al giorno: più che abbastanza per qualche nome di
+    oggetto). Se non risponde o ha finito la quota, si cerca con le parole
+    originali: la ricerca va avanti comunque, solo più povera.
+    """
+    try:
+        data = _get_json("https://api.mymemory.translated.net/get?" + urllib.parse.urlencode(
+            {"q": query, "langpair": "it|en"}))
+    except Exception:
+        return query
+    text = html.unescape(((data.get("responseData") or {}).get("translatedText") or "")).strip().rstrip(".")
+    # A quota finita MyMemory mette un avviso ("MYMEMORY WARNING: ...") al
+    # posto della traduzione: meglio la parola originale.
+    if (str(data.get("responseStatus")) != "200" or not text
+            or "MYMEMORY" in text.upper() or len(text) > 3 * len(query) + 20):
+        return query
+    return text
+
+
+def _free_queries(query: str) -> list[str]:
+    """
+    Le ricerche da tentare sui servizi gratuiti, dalla più precisa alla
+    più generica: la traduzione ("terry socks"), le parole originali, poi
+    in inglese il nome principale, che è l'ultima parola ("socks"); senza
+    traduzione, la prima parola italiana.
+    """
+    english = translate_to_english(query)
+    # L'originale subito dopo la traduzione: un nome di marca ("Rimowa
+    # Classic Cabin") si trova così com'è, mentre ridotto all'ultima parola
+    # della traduzione ("case") porterebbe foto di tutt'altro.
+    attempts = [english, query]
+    translated = english.casefold() != query.casefold()
+    words = (english if translated else query).split()
+    if len(words) > 1:
+        # In inglese il nome principale è in fondo ("terry socks" -> "socks"),
+        # in italiano in testa ("calze di spugna" -> "calze").
+        attempts.append(words[-1] if translated else words[0])
+    seen, unique = set(), []
+    for a in attempts:
+        if a.casefold() not in seen:
+            seen.add(a.casefold())
+            unique.append(a)
+    return unique
+
+
+def _search_free(search, attempts: list[str]) -> list[dict]:
+    """Prova le ricerche di _free_queries finché il servizio trova qualcosa."""
+    for attempt in attempts:
+        results = search(attempt)
+        if results:
+            return results
+    return []
+
+
 def search_images(query: str, brave_api_key: str | None = None) -> dict:
     """
     Interroga in parallelo i servizi disponibili. Ritorna
@@ -241,10 +305,13 @@ def search_images(query: str, brave_api_key: str | None = None) -> dict:
     if not query:
         return {"risultati": [], "errori": []}
     providers = []
-    if brave_api_key:
+    if brave_api_key:  # Brave capisce l'italiano: riceve la ricerca così com'è
         providers.append(("Brave", lambda: _search_brave(query, brave_api_key)))
-    providers += [("Wikimedia Commons", lambda: _search_commons(query)),
-                  ("Openverse", lambda: _search_openverse(query))]
+    # Tradotta una volta sola, prima di partire: dentro i due servizi in
+    # parallelo sarebbero due richieste uguali a MyMemory.
+    attempts = _free_queries(query)
+    providers += [("Wikimedia Commons", lambda: _search_free(_search_commons, attempts)),
+                  ("Openverse", lambda: _search_free(_search_openverse, attempts))]
 
     with ThreadPoolExecutor(max_workers=len(providers)) as pool:
         futures = [(name, pool.submit(fn)) for name, fn in providers]

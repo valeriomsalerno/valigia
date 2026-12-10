@@ -150,7 +150,7 @@ class Config:
     # container in esecuzione è stato davvero aggiornato all'ultima build
     # (senza dover controllare log o entrare in SSH). Va aggiornata ad
     # ogni release insieme a CHANGELOG.md — vedi CONTEXT.md, sezione 9.
-    APP_VERSION = "3.28.0"
+    APP_VERSION = "3.28.1"
 
 
 class DevelopmentConfig(Config):
