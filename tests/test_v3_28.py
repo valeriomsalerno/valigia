@@ -347,3 +347,63 @@ def test_formati_foto():
     assert ext == "jpg" and Image.open(io.BytesIO(data)).format == "JPEG"
     with pytest.raises(PhotoFetchError, match="non porta a una foto"):
         normalise_image(b"<html>pagina</html>")
+
+
+# ---------------------------------------------------------------------------
+# v3.28.1: ricerca in italiano (senza rete: servizi finti)
+# ---------------------------------------------------------------------------
+def _fake_translator(monkeypatch, answer):
+    import app.photo_fetch as pf
+
+    pf.translate_to_english.cache_clear()
+    calls = []
+
+    def fake_get_json(url, headers=None):
+        assert "mymemory" in url
+        calls.append(url)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(pf, "_get_json", fake_get_json)
+    return pf, calls
+
+
+def test_ricerca_tradotta_e_poi_allargata(monkeypatch):
+    """"calze di spugna" trovava zero foto: Openverse e Commons parlano inglese."""
+    pf, calls = _fake_translator(monkeypatch, {"responseStatus": 200, "responseData": {"translatedText": "terry socks"}})
+    asked = {"commons": [], "openverse": []}
+
+    def fake(name, found_with):
+        def search(q):
+            asked[name].append(q)
+            return [{"anteprima": f"{name}-{q}.jpg", "indirizzo": f"{name}-{q}", "titolo": q, "fonte": name}] if q == found_with else []
+        return search
+
+    monkeypatch.setattr(pf, "_search_commons", fake("commons", "terry socks"))
+    monkeypatch.setattr(pf, "_search_openverse", fake("openverse", "socks"))
+    result = pf.search_images("calze di spugna")
+    assert asked["commons"] == ["terry socks"]
+    assert asked["openverse"] == ["terry socks", "calze di spugna", "socks"]
+    assert {r["indirizzo"] for r in result["risultati"]} == {"commons-terry socks", "openverse-socks"}
+    assert result["errori"] == []
+    assert len(calls) == 1  # una sola traduzione per due servizi
+    pf.translate_to_english.cache_clear()
+
+
+@pytest.mark.parametrize("answer", [
+    OSError("rete giù"),
+    {"responseStatus": 429, "responseData": {"translatedText": "x"}},
+    {"responseStatus": 200, "responseData": {"translatedText": "MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS"}},
+])
+def test_senza_traduzione_si_cerca_in_italiano(monkeypatch, answer):
+    pf, _ = _fake_translator(monkeypatch, answer)
+    assert pf.translate_to_english("calze di spugna") == "calze di spugna"
+    assert pf._free_queries("calze di spugna") == ["calze di spugna", "calze"]
+    pf.translate_to_english.cache_clear()
+
+
+def test_traduzione_con_entita_html(monkeypatch):
+    pf, _ = _fake_translator(monkeypatch, {"responseStatus": "200", "responseData": {"translatedText": "men&#39;s socks."}})
+    assert pf.translate_to_english("calze da uomo") == "men's socks"
+    pf.translate_to_english.cache_clear()
