@@ -58,8 +58,6 @@ def test_category_bar_is_the_card_border():
     css = open("app/static/css/style.css", encoding="utf-8").read()
     assert ".category-panel::before" not in css
     assert ".category-panel > .item-list,\n.card.category-panel { border-left: 3px solid var(--cat-color" in css
-    # Sul telefono il pannello non deve ritagliare: i nomi delle colonne restano in cima.
-    assert ".category-section.category-panel { overflow: visible; }" in css
 
 
 def test_js_builds_symbols_and_explains_warnings():

@@ -224,6 +224,8 @@ function applyMismatchWarning(stepper, isMismatched, message) {
     stepper.title = baseTitle;
     if (flag) flag.remove();
   }
+  const row = stepper.closest(".item-row");
+  if (row) row.dataset.mismatch = row.querySelector(".qty-stepper.has-mismatch") ? "true" : "false";
 }
 
 function initQuantitySteppers() {
@@ -349,31 +351,33 @@ function initLuggageSymbols() {
   });
 }
 
-/** Gli avvisi (triangolo accanto al carrello, triangolino su un
-    contatore) avevano solo un title, che sul telefono non compare mai:
-    al tocco ora dicono a cosa si riferiscono. */
+/** Il segnale accanto al carrello: al tocco dice a cosa si riferisce
+    (prima c'era solo un title, che sul telefono non compare mai). Copre
+    i due avvisi della riga: oltre l'obiettivo e valigia diversa da
+    quella prevista (sul telefono il triangolino sul contatore non c'è:
+    copriva il +; la casella resta colorata d'ambra). */
 function initWarningExplain() {
-  const say = (text) => { if (window.showToast) window.showToast(text, "info"); };
   document.addEventListener("click", (e) => {
-    const overflow = e.target.closest("[data-overflow-explain]");
-    if (overflow) {
-      const row = overflow.closest(".item-row");
-      if (!row) return;
-      const num = (input) => Number(input && input.value) || 0;
+    const btn = e.target.closest("[data-overflow-explain]");
+    if (!btn) return;
+    const row = btn.closest(".item-row");
+    if (!row) return;
+    const num = (input) => Number(input && input.value) || 0;
+    const parts = [];
+    if (row.dataset.overflow === "true") {
       const target = num(row.querySelector(".qty-stepper--target input"));
       const packed = Array.from(row.querySelectorAll(".qty-groups .qty-stepper:not(.qty-stepper--target) input"))
         .reduce((sum, input) => sum + num(input), 0);
-      say(`${row.dataset.itemName}: tra valigie e indosso ne hai ${packed}, l'obiettivo è ${target}. È solo un avviso.`);
-      return;
+      parts.push(`tra valigie e indosso ne hai ${packed}, l'obiettivo è ${target}`);
     }
-    const flag = e.target.closest(".mismatch-flag");
-    if (flag) {
-      e.preventDefault();
-      const stepper = flag.closest(".qty-stepper");
-      const title = stepper ? stepper.title : "";
-      const reason = title.includes("attenzione: ") ? title.split("attenzione: ").pop() : title;
-      say(reason ? `Attenzione: ${reason}.` : "Valigia diversa da quella prevista per questo oggetto.");
-    }
+    row.querySelectorAll(".qty-stepper.has-mismatch").forEach((stepper) => {
+      const title = stepper.title || "";
+      const label = stepper.querySelector(".qty-label")?.textContent.trim() || "una valigia";
+      const reason = title.includes("attenzione: ") ? title.split("attenzione: ").pop().replace(`${row.dataset.itemName} `, "") : "";
+      parts.push(`è in ${label}, ma ${reason || "la valigia prevista è un'altra"}`);
+    });
+    if (!parts.length) return;
+    if (window.showToast) window.showToast(`${row.dataset.itemName}: ${parts.join("; ")}.`, "info");
   });
 }
 
@@ -1089,6 +1093,7 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("pointercancel", onPointerUp);
       stopAutoScroll();
+      document.body.classList.remove("is-reordering");
 
       container.insertBefore(dragRow, placeholder);
       placeholder.remove();
@@ -1104,6 +1109,10 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
     };
 
     container.querySelectorAll(handleSelector).forEach((handle) => {
+      // Su iOS la selezione del testo e il menu "Copia" partono dal
+      // touchstart, non dal pointerdown: fermarli qui (passive: false,
+      // altrimenti preventDefault viene ignorato).
+      handle.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
       handle.addEventListener("pointerdown", (e) => {
         const row = handle.closest(rowSelector);
         if (!row) return;
@@ -1112,6 +1121,8 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
         dragRow = row;
         pointerId = e.pointerId;
         grabOffset = e.clientY - row.getBoundingClientRect().top;
+        document.body.classList.add("is-reordering");
+        if (window.getSelection) window.getSelection().removeAllRanges();
         lastY = e.clientY;
         row.dataset.dragShift = "0";
 

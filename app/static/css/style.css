@@ -1047,6 +1047,20 @@ select:focus-visible, textarea:focus-visible {
   touch-action: none;
 }
 .drag-handle:hover { color: var(--ink-500); }
+/* iOS legge la pressione prolungata sulla maniglia come "seleziona il
+   testo" (e mostra il menu Copia): segnalato, il trascinamento
+   selezionava i nomi. Niente selezione sulla maniglia, né in tutta la
+   pagina mentre si trascina (initDragReorder mette .is-reordering). */
+.drag-handle, .drag-handle-cell {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body.is-reordering, body.is-reordering * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
 .drag-handle .icon { width: 16px; height: 16px; }
 .item-row.is-dragging {
   position: relative;
@@ -1296,25 +1310,16 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
    quasi metà schermo: maniglia su una riga, nome, contatori su tre righe
    (ognuno con la sua etichetta), (i) su un'altra. Ora:
    1. nome e stato, carrello e (i) sulla stessa riga;
-   2. i contatori in una griglia, senza etichetta: i nomi delle colonne
-      stanno una volta sola in cima alla categoria (.qty-columns-head),
-      e restano visibili scorrendo.
+   2. i contatori in una griglia: i nomi delle colonne stanno una volta
+      sola in cima alla categoria (.qty-columns-head) e ogni contatore ha
+      il simbolo della sua colonna (.qty-icon). L'intestazione non resta
+      ferma scorrendo: con i simboli non serve (v3.32.0, su richiesta).
    ------------------------------------------------------------------------- */
 @media (max-width: 680px) {
-  /* Con "hidden" (la regola generale di .category-panel, più avanti nel
-     file e quindi vincente nella v3.30.0) i nomi delle colonne non
-     restavano in cima scorrendo: lo sticky si ferma al primo antenato
-     che ritaglia. Il pannello del viaggio non ha niente da ritagliare
-     (la barra colorata è il bordo della lista); due classi per
-     prevalere su quella regola. */
-  .category-section.category-panel { overflow: visible; }
   .qty-columns-head {
     display: grid;
     grid-template-columns: repeat(var(--qty-cols), minmax(0, 1fr));
     gap: 6px;
-    position: sticky;
-    top: env(safe-area-inset-top);
-    z-index: 4;
     padding: 6px 13px 5px 11px;
     background: var(--ivory);
     font-size: 10.5px;
@@ -1346,8 +1351,11 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
   .qty-overflow-text { display: none; }
   .qty-overflow-warning { justify-content: center; min-width: 30px; height: 30px; }
   .qty-overflow-warning .icon.icon-12 { width: 17px; height: 17px; }
-  /* Più grande e toccabile: al tocco spiega l'avviso (initWarningExplain). */
-  .qty-groups .qty-stepper .mismatch-flag { cursor: pointer; z-index: 1; }
+  /* Valigia diversa da quella prevista: sul telefono niente triangolino
+     sul contatore (copriva il +, e al tocco si confondeva con lui); la
+     casella resta ambra e il segnale accanto al carrello spiega. */
+  .qty-groups .qty-stepper .mismatch-flag { display: none; }
+  .item-row[data-mismatch="true"] .qty-overflow-warning { display: flex; }
 
   /* Da comprare: finché è zero si vede solo "carrello +"; il primo +
      lo accende e compaiono numero e −. */

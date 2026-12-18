@@ -227,7 +227,13 @@
       {# Nome, icona e categoria passano SEMPRE da ti.display_*: in un
          viaggio concluso mostrano l'istantanea, e ti.item può non
          esistere più (oggetto eliminato dal catalogo). #}
+      {# Qualche valigia di questa riga ha l'avviso "valigia diversa"? Sul
+         telefono l'avviso si mostra solo accanto al carrello (v3.32.0),
+         non sul contatore: lì il triangolino copriva il +. #}
+      {% set mm = namespace(any=false) %}
+      {% if not ti.has_variants %}{% for tl in my_luggages %}{% if ti.has_luggage_mismatch(tl.id) %}{% set mm.any = true %}{% endif %}{% endfor %}{% endif %}
       <div class="item-row" data-status="{{ ti.status }}" data-overflow="{{ 'true' if ti.is_overflowing else 'false' }}"
+           data-mismatch="{{ 'true' if mm.any else 'false' }}"
            data-worn="{{ 'true' if ti.indossato_qty > 0 else 'false' }}"
            data-luggage-types="{{ ti.packed_luggage_types | join(',') }}"
            data-trip-item-id="{{ ti.id }}" data-item-id="{{ ti.item_id or '' }}" data-item-name="{{ ti.display_name }}">
@@ -265,8 +271,8 @@
           {# Un pulsante, non un title: sul telefono il title non si vede mai.
              Al tocco dice a cosa si riferisce (initWarningExplain). #}
           <button type="button" class="qty-overflow-warning" data-overflow-explain
-                  title="La somma nelle valigie e indossato supera l'obiettivo impostato"
-                  aria-label="Oltre l'obiettivo: perché?">
+                  title="Avviso: tocca per sapere a cosa si riferisce"
+                  aria-label="Avviso: a cosa si riferisce?">
             {{ row_icon('alert-triangle', 'icon-12') }} <span class="qty-overflow-text">oltre l'obiettivo</span>
           </button>
 
