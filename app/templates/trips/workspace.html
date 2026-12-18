@@ -202,8 +202,21 @@
     {% endfor %}
   </div>
 
+  {# Colonne dei contatori: obiettivo, una per valigia, indosso. Con più
+     di tre valigie sul telefono non ci stanno in una riga: vanno a capo
+     e tengono la loro etichetta (vedi .qty-groups--many). #}
+  {% set qty_cols = my_luggages | length + 2 %}
+  {% set many_luggages = my_luggages | length > 3 %}
   {% for group in grouped %}
   <div class="category-section category-panel" data-category-panel="{{ group.category.id }}" style="--cat-color: {{ group.category.color }};">
+    {# Sul telefono (v3.29.0) i nomi delle colonne stanno qui, una volta
+       sola, e i contatori della riga sotto non ripetono l'etichetta:
+       restano larghi abbastanza per il dito. #}
+    <div class="qty-columns-head {{ 'qty-columns-head--many' if many_luggages }}" aria-hidden="true" style="--qty-cols: {{ qty_cols }};">
+      <span>Obiettivo</span>
+      {% for tl in my_luggages %}<span>{{ luggage_labels[tl.id] }}</span>{% endfor %}
+      <span>Indosso</span>
+    </div>
     <div class="item-list" {% if not frozen %}data-reorderable{% endif %}>
       {% for ti in group.trip_items %}
       {# Nome, icona e categoria passano SEMPRE da ti.display_*: in un
@@ -214,29 +227,54 @@
            data-luggage-types="{{ ti.packed_luggage_types | join(',') }}"
            data-trip-item-id="{{ ti.id }}" data-item-id="{{ ti.item_id or '' }}" data-item-name="{{ ti.display_name }}">
 
-        {% if not frozen %}
-        <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true">
-          {{ row_icon('grip-vertical') }}
-        </span>
-        {% endif %}
+        {# Riga 1: maniglia, foto, nome e stato, avviso, spesa, dettagli.
+           Riga 2 (.qty-groups): obiettivo, valigie, indosso. Sul computer
+           le due righe tornano una sola (.item-row-head in display:contents). #}
+        <div class="item-row-head">
+          {% if not frozen %}
+          <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true">
+            {{ row_icon('grip-vertical') }}
+          </span>
+          {% endif %}
 
-        <div class="item-name-col">
-          <div style="display:flex; align-items:center; gap:8px;">
-            {% if ti.item and ti.item.has_photo %}
-            <div class="item-photo-thumb">
-              <img src="{{ ti.item.photo_src() }}" data-full-src="{{ ti.item.photo_src(False) }}" alt="Foto di {{ ti.display_name }}" loading="lazy" data-photo-zoom-trigger>
+          <div class="item-name-col">
+            <div class="item-name-line">
+              {% if ti.item and ti.item.has_photo %}
+              <div class="item-photo-thumb">
+                <img src="{{ ti.item.photo_src() }}" data-full-src="{{ ti.item.photo_src(False) }}" alt="Foto di {{ ti.display_name }}" loading="lazy" data-photo-zoom-trigger>
+              </div>
+              {% elif ti.display_icon %}
+              <div class="item-photo-thumb">
+                {{ item_icon_or_emoji(ti.display_icon) }}
+              </div>
+              {% endif %}
+              <button type="button" class="item-name-btn">{{ ti.display_name }}</button>
             </div>
-            {% elif ti.display_icon %}
-            <div class="item-photo-thumb">
-              {{ item_icon_or_emoji(ti.display_icon) }}
-            </div>
-            {% endif %}
-            <button type="button" class="item-name-btn">{{ ti.display_name }}</button>
+            <span class="item-status-label" data-status-label>{{ ti.status_label }}</span>
           </div>
-          <span class="item-status-label" data-status-label>{{ ti.status_label }}</span>
+
+          {# Solo sul telefono e solo per "Non necessario": la riga resta
+             chiusa su una riga e questo pulsante apre i contatori. #}
+          <button type="button" class="row-expand-btn" data-row-expand aria-expanded="false">Imposta</button>
+
+          <span class="qty-overflow-warning" title="La somma nelle valigie e indossato supera l'obiettivo impostato">
+            {{ row_icon('alert-triangle', 'icon-12') }} <span class="qty-overflow-text">oltre l'obiettivo</span>
+          </span>
+
+          <div class="missing-stepper" data-trip-item-id="{{ ti.id }}" data-active="{{ 'true' if ti.missing_qty > 0 else 'false' }}"
+               title="Quante unità mancano da acquistare">
+            <span class="cart-icon">{{ row_icon('shopping-cart', 'icon-14') }}</span>
+            <button type="button" data-step="-1" aria-label="Diminuisci da comprare">−</button>
+            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.missing_qty }}" aria-label="Da comprare">
+            <button type="button" data-step="1" aria-label="Aumenta da comprare">+</button>
+          </div>
+
+          <button type="button" class="info-btn" title="Dettagli" aria-label="Dettagli di {{ ti.display_name }}">
+            {{ row_icon('info') }}
+          </button>
         </div>
 
-        <div class="qty-groups">
+        <div class="qty-groups {{ 'qty-groups--many' if many_luggages }}" style="--qty-cols: {{ qty_cols }};">
           <div class="qty-stepper qty-stepper--target" data-trip-item-id="{{ ti.id }}" title="Obiettivo per questo viaggio">
             <span class="qty-label">{{ row_icon('target', 'icon-11') }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
@@ -290,26 +328,7 @@
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.indossato_qty }}" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
           </div>
-
-          <span class="qty-overflow-warning" title="La somma nelle valigie e indossato supera l'obiettivo impostato">
-            {{ row_icon('alert-triangle', 'icon-12') }} oltre l'obiettivo
-          </span>
-
-          <div class="missing-stepper" data-trip-item-id="{{ ti.id }}" data-active="{{ 'true' if ti.missing_qty > 0 else 'false' }}"
-               title="Quante unità mancano da acquistare">
-            <span class="cart-icon">{{ row_icon('shopping-cart', 'icon-14') }}</span>
-            <button type="button" data-step="-1" aria-label="Diminuisci">−</button>
-            <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.missing_qty }}">
-            <button type="button" data-step="1" aria-label="Aumenta">+</button>
-          </div>
         </div>
-
-        <div class="toggle-group">
-          <button type="button" class="info-btn" title="Dettagli">
-            {{ row_icon('info') }}
-          </button>
-        </div>
-
       </div>
       {% endfor %}
     </div>

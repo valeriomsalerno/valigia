@@ -314,6 +314,22 @@ function initWornStepper() {
   });
 }
 
+/** Sul telefono le righe "Non necessario" mostrano solo il nome (vedi
+    .row-expand-btn in style.css). "Imposta" apre i contatori di quella
+    riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
+    a zero, i pulsanti sparirebbero sotto il dito. */
+function initRowExpand() {
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-row-expand]");
+    if (!btn) return;
+    const row = btn.closest(".item-row");
+    if (!row) return;
+    const open = row.classList.toggle("is-open");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    btn.textContent = open ? "Chiudi" : "Imposta";
+  });
+}
+
 function initDetailPanel() {
   const overlay = document.querySelector("[data-detail-overlay]");
   const panel = document.querySelector("[data-detail-panel]");
@@ -1633,6 +1649,7 @@ document.addEventListener("DOMContentLoaded", () => {
   initMissingStepper();
   initWornStepper();
   initDetailPanel();
+  initRowExpand();
   initMainTabs();
   initCategoryTabs();
   initShoppingPanelActions();
