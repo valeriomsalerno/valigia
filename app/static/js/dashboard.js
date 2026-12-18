@@ -1889,7 +1889,9 @@ function refreshCalendarRoot(html) {
   // l'ho già usata". Prima c'era silenzio totale in quel caso.
   const toastEl = root.querySelector("[data-calendar-toast]");
   if (toastEl) {
-    showToast(toastEl.textContent);
+    // Verde se è andato tutto bene, rosso (il predefinito) se qualcosa
+    // non è stato aggiunto: prima era rosso anche "2 oggetti aggiunti".
+    showToast(toastEl.textContent, toastEl.dataset.kind === "success" ? "success" : "error");
     toastEl.remove();
   }
 }
@@ -1916,10 +1918,14 @@ function initCalendarLocationReorder() {
   });
 }
 
-function submitCalendarAjaxForm(form) {
+function submitCalendarAjaxForm(form, submitter) {
+  const body = new FormData(form);
+  // Il pulsante premuto (es. "Metti" / "Togli" nel riquadro Ogni giorno)
+  // non entra da solo in un FormData costruito a mano: lo si aggiunge.
+  if (submitter && submitter.name) body.append(submitter.name, submitter.value);
   fetch(form.action, {
     method: "POST",
-    body: new FormData(form),
+    body,
     headers: { "X-Requested-With": "XMLHttpRequest" },
   })
     .then((res) => (res.ok ? res.text() : Promise.reject()))
@@ -1937,7 +1943,7 @@ function initCalendarAjax() {
     const form = e.target.closest("[data-calendar-ajax-form]");
     if (!form) return;
     e.preventDefault();
-    submitCalendarAjaxForm(form);
+    submitCalendarAjaxForm(form, e.submitter);
   });
 
   // Ricerca di un luogo per un giorno (Open-Meteo Geocoding, gratuita

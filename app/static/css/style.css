@@ -1528,7 +1528,12 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
   .page-header > .flex { width: 100%; justify-content: flex-end; }
 }
 
-.form-grid { display: grid; gap: 16px; }
+/* Una colonna che non si allarga oltre il riquadro (v3.34.0): con la
+   colonna implicita "auto" bastava un campo con una larghezza minima
+   propria (le date su iPhone) per spingere fuori TUTTI i campi del modulo
+   — segnalato nella pagina del viaggio. */
+.form-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.form-grid > *, .form-row { min-width: 0; }
 .form-row { display: flex; flex-direction: column; gap: 6px; }
 .form-row label { font-size: 12.5px; font-weight: 600; color: var(--ink-700); }
 .form-row .hint { font-size: 12px; color: var(--ink-500); }
@@ -2809,7 +2814,10 @@ body.editing-table-columns .col-resize-handle { display: block; }
 .trip-settings-card > p + p { margin-top: 6px; }
 /* minmax(0, …): un campo data ha una larghezza minima propria e, con 1fr,
    allargava la griglia oltre il riquadro (tutti i campi uscivano a destra). */
-.two-col.two-col--keep { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+/* Affiancati finché ci stanno, uno sotto l'altro quando no (v3.34.0):
+   su iPhone un campo data ha una larghezza minima sua, e con due colonne
+   fisse la seconda data usciva dal riquadro (segnalato). */
+.two-col.two-col--keep { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; }
 .two-col--keep input, .two-col--keep select { min-width: 0; width: 100%; }
 .trip-cover-block { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .trip-cover-block .cover-preview-wrap { margin-bottom: 0; }
@@ -2954,3 +2962,49 @@ body.editing-table-columns .col-resize-handle { display: block; }
 p.hint { font-size: 12px; color: var(--ink-500); margin: 4px 0 0; }
 /* La vecchia pagina Valigie metteva le spunte in colonna, centrate. */
 .trip-settings-list .share-luggage-form.trip-settings-sub { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; }
+
+/* Campi data su iPhone (v3.34.0): Safari li disegna con l'aspetto di
+   sistema e una larghezza minima legata al testo della data, che ignora
+   width: 100% — affiancati, uscivano dal riquadro. Senza l'aspetto di
+   sistema rispettano la larghezza; il calendario si apre lo stesso. */
+input[type=date] {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  max-width: 100%;
+  display: block;
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+}
+input[type=date]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type=date]::-webkit-datetime-edit { padding: 0; }
+
+/* Riquadro "Ogni giorno" del Calendario (v3.34.0). */
+.calendar-everyday { margin-bottom: 12px; padding: 0; }
+.calendar-everyday > summary {
+  list-style: none; cursor: pointer; padding: 14px 16px;
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;
+}
+.calendar-everyday > summary::-webkit-details-marker { display: none; }
+.calendar-everyday > summary::after { content: "▸"; margin-left: auto; color: var(--ink-500); }
+.calendar-everyday[open] > summary::after { content: "▾"; }
+.calendar-everyday-title { font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.calendar-everyday-title .icon { width: 16px; height: 16px; color: var(--brass-600); }
+.calendar-everyday-summary {
+  font-size: 13px; color: var(--ink-500); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 0;
+}
+.calendar-everyday form { padding: 0 16px 14px; }
+.calendar-everyday .hint { margin: 0 0 10px; }
+.calendar-everyday-list { display: grid; gap: 2px; margin-bottom: 12px; }
+.calendar-everyday-row {
+  display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding: 8px 4px; border-bottom: 1px solid var(--line); cursor: pointer;
+}
+.calendar-everyday-row:last-child { border-bottom: 0; }
+.calendar-everyday-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--brass-600); }
+.calendar-everyday-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.calendar-everyday-count { font-size: 12px; color: var(--ink-500); white-space: nowrap; }
+.calendar-everyday-count.is-short { color: var(--brass-700, var(--brass-600)); }
+.calendar-everyday-actions { display: flex; gap: 8px; flex-wrap: wrap; }

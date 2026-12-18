@@ -171,6 +171,6 @@ def test_phone_css_for_the_rationalized_sections():
     head = css[css.index("Testata del viaggio compatta sul telefono (v3.33.0)"):]
     assert ".bp-luggage-block { display: contents; }" in head
     assert "flex-wrap: nowrap;" in head and "overflow-x: auto;" in head          # categorie su una riga
-    assert ".two-col.two-col--keep { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);" in css
+    assert ".two-col.two-col--keep { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));" in css
     assert "p.hint {" in css
     assert ".page-header > div > p { display: none; }" in css

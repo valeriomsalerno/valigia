@@ -487,6 +487,11 @@ class Item(db.Model):
     has_photo = db.Column(db.Boolean, default=False, nullable=False)
     # Versione della foto, nell'indirizzo (?v=): vedi migrations._migrate_to_v30.
     photo_rev = db.Column(db.Integer, default=0, nullable=False)
+    # "Lo metto ogni giorno" (boxer, calzini…): spuntato nel riquadro
+    # "Ogni giorno" del Calendario, che lo ricorda per i viaggi seguenti
+    # così basta un tocco per distribuirlo sui giorni. Vedi
+    # trips.calendar_every_day e migrations._migrate_to_v31.
+    every_day = db.Column(db.Boolean, default=False, nullable=False)
     # Icona Lucide (lucide.dev) a scelta libera — come Category.icon,
     # mai un menu a tendina curato — mostrata al posto dell'icona
     # generica "immagine" quando l'oggetto NON ha una foto caricata
