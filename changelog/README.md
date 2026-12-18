@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.30.0.md](CHANGELOG-3.30.0.md)** — 18 dicembre 2026. Il viaggio sul telefono: due righe per oggetto.
 - **[CHANGELOG-3.29.0.md](CHANGELOG-3.29.0.md)** — 18 dicembre 2026. Pagina oggetto con un solo "Salva", ordine del catalogo nei viaggi.
 - **[CHANGELOG-3.28.1.md](CHANGELOG-3.28.1.md)** — 10 dicembre 2026. La ricerca delle foto capisce l'italiano.
 - **[CHANGELOG-3.28.0.md](CHANGELOG-3.28.0.md)** — 9 dicembre 2026. Oggetti completi alla creazione, Duplica, foto da internet, archiviazione solo sui viaggi in programma.

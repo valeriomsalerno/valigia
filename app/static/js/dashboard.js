@@ -318,6 +318,65 @@ function initWornStepper() {
     .row-expand-btn in style.css). "Imposta" apre i contatori di quella
     riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
     a zero, i pulsanti sparirebbero sotto il dito. */
+/** Simboli delle valigie per le righe del viaggio (vedi
+    data-luggage-symbols in workspace.html): ogni utente sceglie il suo
+    per tipologia, quindi non possono essere già nel foglio dei disegni.
+    Si costruiscono qui, una volta sola, dalla libreria Lucide (più le
+    icone "lab"), e tutti i contatori li richiamano con <use>. */
+function initLuggageSymbols() {
+  const holder = document.querySelector("[data-luggage-symbols]");
+  const sprite = document.getElementById("i-target")?.parentNode;
+  if (!holder || !sprite || !window.lucide) return;
+  let names = [];
+  try { names = JSON.parse(holder.dataset.luggageSymbols || "[]"); } catch (_) { return; }
+  const NS = "http://www.w3.org/2000/svg";
+  const pascal = (name) => String(name).split(/[-_\s]+/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
+  const lab = window.LUCIDE_LAB_ICONS || {};
+  names.forEach((name) => {
+    const id = `i-lug-${name}`;
+    if (document.getElementById(id)) return;
+    const node = window.lucide.icons[pascal(name)] || lab[pascal(name)] || window.lucide.icons.Briefcase;
+    if (!node) return;
+    const symbol = document.createElementNS(NS, "symbol");
+    symbol.setAttribute("id", id);
+    symbol.setAttribute("viewBox", "0 0 24 24");
+    node.forEach(([tag, attrs]) => {
+      const el = document.createElementNS(NS, tag);
+      Object.entries(attrs || {}).forEach(([k, v]) => { if (k !== "key") el.setAttribute(k, v); });
+      symbol.appendChild(el);
+    });
+    sprite.appendChild(symbol);
+  });
+}
+
+/** Gli avvisi (triangolo accanto al carrello, triangolino su un
+    contatore) avevano solo un title, che sul telefono non compare mai:
+    al tocco ora dicono a cosa si riferiscono. */
+function initWarningExplain() {
+  const say = (text) => { if (window.showToast) window.showToast(text, "info"); };
+  document.addEventListener("click", (e) => {
+    const overflow = e.target.closest("[data-overflow-explain]");
+    if (overflow) {
+      const row = overflow.closest(".item-row");
+      if (!row) return;
+      const num = (input) => Number(input && input.value) || 0;
+      const target = num(row.querySelector(".qty-stepper--target input"));
+      const packed = Array.from(row.querySelectorAll(".qty-groups .qty-stepper:not(.qty-stepper--target) input"))
+        .reduce((sum, input) => sum + num(input), 0);
+      say(`${row.dataset.itemName}: tra valigie e indosso ne hai ${packed}, l'obiettivo è ${target}. È solo un avviso.`);
+      return;
+    }
+    const flag = e.target.closest(".mismatch-flag");
+    if (flag) {
+      e.preventDefault();
+      const stepper = flag.closest(".qty-stepper");
+      const title = stepper ? stepper.title : "";
+      const reason = title.includes("attenzione: ") ? title.split("attenzione: ").pop() : title;
+      say(reason ? `Attenzione: ${reason}.` : "Valigia diversa da quella prevista per questo oggetto.");
+    }
+  });
+}
+
 function initRowExpand() {
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-row-expand]");
@@ -1722,6 +1781,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initWornStepper();
   initDetailPanel();
   initRowExpand();
+  initLuggageSymbols();
+  initWarningExplain();
   initMainTabs();
   initCategoryTabs();
   initShoppingPanelActions();

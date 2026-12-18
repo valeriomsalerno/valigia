@@ -1171,9 +1171,14 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
   align-items: center;
   gap: 4px;
   color: var(--amber);
+  font: inherit;
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
+  border: none;
+  background: none;
+  padding: 0;
+  cursor: pointer;
 }
 .item-row[data-overflow="true"] .qty-overflow-warning { display: flex; }
 .item-row[data-overflow="true"] .qty-groups { outline: 1.5px dashed var(--amber); outline-offset: 4px; border-radius: 999px; }
@@ -1284,6 +1289,7 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
 .item-name-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .qty-columns-head { display: none; }
 .row-expand-btn { display: none; }
+.qty-icon { display: none; }
 
 /* -------------------------------------------------------------------------
    Telefono (v3.29.0, vista "due righe"). Prima ogni oggetto occupava
@@ -1295,7 +1301,13 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
       e restano visibili scorrendo.
    ------------------------------------------------------------------------- */
 @media (max-width: 680px) {
-  .category-panel { overflow: clip; } /* "hidden" impedirebbe all'intestazione di restare in vista */
+  /* Con "hidden" (la regola generale di .category-panel, più avanti nel
+     file e quindi vincente nella v3.30.0) i nomi delle colonne non
+     restavano in cima scorrendo: lo sticky si ferma al primo antenato
+     che ritaglia. Il pannello del viaggio non ha niente da ritagliare
+     (la barra colorata è il bordo della lista); due classi per
+     prevalere su quella regola. */
+  .category-section.category-panel { overflow: visible; }
   .qty-columns-head {
     display: grid;
     grid-template-columns: repeat(var(--qty-cols), minmax(0, 1fr));
@@ -1312,19 +1324,19 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
     color: var(--ink-500);
     text-align: center;
   }
-  .qty-columns-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* La barra colorata della categoria parte dalla prima riga, non dai
-     nomi delle colonne (altrimenti l'angolo arrotondato la taglia a "("). */
-  .category-panel:has(> .qty-columns-head:not(.qty-columns-head--many))::before { top: 27px; }
+  .qty-columns-head > span { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .qty-columns-head .icon { width: 12px; height: 12px; flex-shrink: 0; }
   .qty-columns-head--many { display: none; }
 
   .item-row { display: block; padding: 7px 12px 9px 10px; }
   .item-row-head { display: flex; align-items: center; gap: 8px; min-height: 34px; }
   .item-row-head .drag-handle { width: 16px; margin-left: -2px; }
   .item-row-head .item-photo-thumb { width: 28px; height: 28px; border-radius: 7px; }
-  .item-name-col { flex: 1 1 auto; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; }
-  .item-name-btn { font-size: 15.5px; }
-  .item-status-label { white-space: nowrap; font-weight: 600; font-size: 12px; }
+  /* Lo stato sempre sotto il nome, in piccolo: accanto al nome, quando
+     ci stava, i nomi corti e quelli lunghi si leggevano in due modi. */
+  .item-name-col { flex: 1 1 auto; gap: 0; }
+  .item-name-btn { font-size: 15.5px; line-height: 1.25; }
+  .item-status-label { white-space: nowrap; font-weight: 600; font-size: 11.5px; line-height: 1.3; }
   .item-row[data-status="conservato"] .item-status-label { color: var(--green); }
   .item-row[data-status="da_indossare"] .item-status-label { color: var(--blue); }
   .item-row[data-status="da_comprare"] .item-status-label { color: var(--red); }
@@ -1332,6 +1344,10 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
 
   /* Oltre l'obiettivo: solo l'icona (la frase completa è nel title). */
   .qty-overflow-text { display: none; }
+  .qty-overflow-warning { justify-content: center; min-width: 30px; height: 30px; }
+  .qty-overflow-warning .icon.icon-12 { width: 17px; height: 17px; }
+  /* Più grande e toccabile: al tocco spiega l'avviso (initWarningExplain). */
+  .qty-groups .qty-stepper .mismatch-flag { cursor: pointer; z-index: 1; }
 
   /* Da comprare: finché è zero si vede solo "carrello +"; il primo +
      lo accende e compaiono numero e −. */
@@ -1373,6 +1389,28 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
     font-weight: 600;
     cursor: pointer;
   }
+  /* Il simbolo della colonna in piccolo sopra il numero (bersaglio,
+     valigia, omino): si capisce a quale valigia è il contatore anche
+     quando i nomi delle colonne sono fuori dallo schermo. */
+  .qty-groups:not(.qty-groups--many) .qty-stepper {
+    display: grid;
+    grid-template-columns: minmax(22px, 1fr) auto minmax(22px, 1fr);
+    grid-template-rows: 15px 25px;
+  }
+  .qty-groups:not(.qty-groups--many) .qty-stepper > button:first-of-type { grid-column: 1; grid-row: 1 / span 2; height: auto; }
+  .qty-groups:not(.qty-groups--many) .qty-stepper > button:last-of-type { grid-column: 3; grid-row: 1 / span 2; height: auto; }
+  .qty-groups:not(.qty-groups--many) .qty-icon {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    justify-content: center;
+    color: var(--ink-500);
+    line-height: 0;
+  }
+  .qty-groups:not(.qty-groups--many) .qty-icon .icon { width: 12px; height: 12px; }
+  .qty-groups:not(.qty-groups--many) .qty-stepper input { grid-column: 2; grid-row: 2; height: 22px; align-self: start; line-height: 22px; }
+  .qty-stepper--target .qty-icon { color: var(--brass-700); }
   .qty-groups .qty-stepper .mismatch-flag { position: absolute; top: 2px; right: 2px; margin: 0; width: 11px; height: 11px; }
 }
 
@@ -1702,34 +1740,24 @@ table.catalog-items-table tr[id^="item-"]:target { animation: item-row-highlight
 /* Spazio più ampio tra la tabella di una categoria e quella successiva. */
 .category-panel + .category-panel { margin-top: 28px; }
 
-/* Accento colorato per categoria (bordo sinistro), sempre presente per
-   dare un riferimento visivo coerente con le schede colorate sopra. */
-/* Accento colorato per categoria (bordo sinistro): sia nel catalogo sia
-   nel workspace di un viaggio. ATTACCATO al contenuto (nessun padding
-   che lo stacchi dalle righe) — è il bordo della TABELLA, non un bordo
-   a distanza da essa. */
-/* Accento colorato per categoria: sia nel catalogo sia nel workspace di
-   un viaggio. Usa una barra posizionata (non border-left) apposta: un
-   border-left su un elemento con angoli arrotondati NON segue la
-   curva dell'angolo (nessun border-top con cui "fondersi"), lasciando
-   un vuoto proprio nell'angolo — sembrava staccato dal contenuto anche
-   con qualunque padding a zero (bug reale, capito solo ora dopo vari
-   tentativi sbagliati). Una barra posizionata invece resta SEMPRE
-   incollata al bordo reale della card, e viene tagliata automaticamente
-   della forma giusta dall'`overflow:hidden` della card stessa.
-*/
+/* Accento colorato per categoria (catalogo e viaggio): il bordo sinistro,
+   più spesso, della scheda che contiene le righe.
+
+   Storia, per non ripetere i tentativi: un border-left su un elemento
+   SENZA bordo in alto lasciava un vuoto nell'angolo; la barra
+   posizionata (::before) usata dopo veniva invece tagliata a punta
+   dall'angolo arrotondato, con il bordo chiaro della scheda che le
+   girava intorno (segnalato con uno screenshot: "correggi l'angolo
+   ovunque"). Ora il bordo sta sulla scheda che ha già un bordo
+   tutt'intorno (.item-list nel viaggio, .card nel catalogo): il browser
+   lo raccorda con quello in alto e lo curva insieme all'angolo. */
 .category-panel {
   position: relative;
   border-radius: var(--radius-md);
   overflow: hidden;
 }
-.category-panel::before {
-  content: "";
-  position: absolute;
-  top: 0; left: 0; bottom: 0;
-  width: 3px;
-  background: var(--cat-color, transparent);
-}
+.category-panel > .item-list,
+.card.category-panel { border-left: 3px solid var(--cat-color, var(--line)); }
 table.simple-table { border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 
 /* Etichetta con nome della categoria sopra ogni tabella: visibile SOLO
