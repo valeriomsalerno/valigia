@@ -55,7 +55,7 @@
     {% if trip.is_upcoming %}
     <div class="bp-countdown">
       <span class="num">{{ trip.days_to_departure }}</span>
-      <span class="unit">giorni alla<br>partenza</span>
+      <span class="unit">{{ 'giorno' if trip.days_to_departure == 1 else 'giorni' }} alla<br> partenza</span>
     </div>
     {% elif trip.is_ongoing %}
     <div class="bp-countdown"><span class="unit" style="font-size:15px; color:var(--ivory);">Buon viaggio!</span></div>
@@ -192,7 +192,7 @@
 
   <!-- Sotto-schede per categoria: una sola visibile alla volta, per evitare
        di dover scorrere una lunga lista quando le categorie sono tante. -->
-  <div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>
+  <div class="text-sm text-muted category-tabs-label" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>
   <div class="category-tabs" data-category-tabs>
     <button type="button" class="category-tab active" data-category-tab="all">
       <i data-lucide="layout-grid" class="icon"></i> Tutti

@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.32.0** (rilasciata 18 dicembre 2026). Changelog
+**Versione corrente: v3.33.0** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,62 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.71. Sezioni razionalizzate: Home, pagina del viaggio, account, aspetto (v3.33.0)
+
+Ritorno indietro: `stabile-3.32.0`. Nessuna migrazione (l'ordine del
+menu è JSON: la chiave "home" sparisce da sola, vedi `User._ordered`).
+
+Richiesta: "ottimizza … gli altri elenchi … troppi click … troppi
+sottomenù". Dopo un giro su tutte le pagine a misura di telefono:
+
+**Home = viaggi.** `dashboard.trips_overview()` disegna "/" e anche
+`/viaggi/` (molti test usano `/viaggi/` per sapere se l'accesso è
+riuscito: deve restare una pagina, non un rinvio). Il prossimo viaggio in
+evidenza con la sua barra, poi in programma e conclusi; in cima la spesa
+in sospeso. Tolti i riquadri Catalogo e Valigie (conteggi e link già nel
+menu) e la voce "Home" (`DEFAULT_NAV_ORDER` senza "home"); resta
+"Prossimo viaggio". "Prepara per l'uso offline" è nel menu utente: in
+cima alla Home, sul telefono, usciva dal bordo sinistro dello schermo.
+L'esito si legge nel menu e in un avviso.
+
+**Pagina del viaggio** (`trips.edit`, `trips/edit.html`): meta, date,
+note, copertina in un blocco (anteprima, "cosa cercare" con
+`form="trip-form"`, Cerca, Carica), le tue valigie, con chi è
+condiviso, Azzera ed Elimina. La aprono tutti i collaboratori (ognuno
+gestisce le proprie valigie); il POST del modulo, la condivisione e
+l'eliminazione restano del proprietario. Scheda "Impostazioni" al posto
+di "Valigie"; dal menu "⋯" spariscono Modifica e Condividi. Le GET di
+`/valigie` e `/condividi` rimandano a `#valigie` / `#condividi`; le
+azioni tornano alla loro sezione (`_settings_url`). Il modulo ha un
+`action` esplicito: con quello vuoto il `#valigie` della pagina restava
+attaccato all'indirizzo della lista dopo il salvataggio. Eliminare un
+viaggio si fa da qui (prima dall'elenco). "Nuovo viaggio"
+(`trips/form.html`) è solo creazione, senza i termini della copertina.
+
+**Account e aspetto.** `users.edit_user` per sé è "Il tuo account":
+profilo, password (il modulo va a `auth.change_password`, che ora torna
+qui; dal cambio obbligato al primo accesso si entra ancora nell'app) e
+lo stato della verifica in due passaggi con il link alla sua pagina.
+Per l'amministratore che apre un altro utente: profilo e "Accesso"
+(reimposta password, due passaggi, disattiva), che prima stavano in ogni
+riga dell'elenco; le azioni tornano alla pagina dell'utente. "Aspetto"
+(`settings.catalog_prefs`) unisce icone e ordine del menu in un modulo
+con un solo Salva (`_save_nav_order`: un ordine non valido non salva
+nulla); `/impostazioni/menu` in GET rimanda lì.
+
+**Telefono.** La carta d'imbarco diventa una striscia (meta, date,
+barra) con cifre e valigie in etichette: da ~760 a ~215px. Categorie su
+una riga che scorre di lato. Calendario: niente titolo ripetuto, niente
+"Nessun oggetto assegnato", vestiti in una tendina come gli altri
+oggetti, "Luoghi e meteo" ridotto al campo finché non c'è un luogo
+(~1.900px → ~1.000px per cinque giorni vuoti). Intestazioni di pagina:
+titolo e azione su una riga, spiegazioni nascoste (restano sul
+computer); nel catalogo Archiviati/Modifica tabella/Importa in un menu
+"⋯". `.two-col--keep` affianca due campi anche sul telefono, con
+`minmax(0, 1fr)`: con `1fr` i campi data allargavano la griglia oltre il
+riquadro. `p.hint` vale ovunque (fuori da `.form-row` usciva in testo
+pieno).
 
 ## 4.70. Un solo editor dell'oggetto, elenchi compatti (v3.32.0)
 

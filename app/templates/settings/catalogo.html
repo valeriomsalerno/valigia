@@ -1,73 +1,82 @@
 {% extends "base.html" %}
-{% block title %}Preferenze catalogo — {{ app_name }}{% endblock %}
+{% block title %}Aspetto — {{ app_name }}{% endblock %}
+{#
+  "Aspetto" (v3.33.0): icone e ordine del menu in un solo modulo con un
+  solo Salva. Prima erano due pagine (Preferenze catalogo, Ordine del
+  menu), con l'anteprima di ogni icona sotto il suo campo.
+#}
+{% macro icon_row(field, fallback, preview_id) %}
+<label class="icon-pref-row">
+  <i data-lucide="{{ field.data or fallback }}" class="icon" id="{{ preview_id }}"></i>
+  <span>{{ field.label.text | replace('Icona per ', '') | replace('"', '') }}</span>
+  {{ field(placeholder=fallback, autocomplete="off", autocapitalize="none", spellcheck="false", **{"data-icon-preview": preview_id}) }}
+</label>
+{% endmacro %}
+
 {% block content %}
 
-<div class="page-header">
-  <div>
-    <h1>Preferenze del catalogo</h1>
-    <p>Come mostrare le colonne "Regola quantità", "Posizione predefinita" e "Peso" nella pagina del catalogo.</p>
+<div class="page-header page-header--compact">
+  <a href="{{ url_for('settings.index') }}" class="btn btn-ghost btn-sm" aria-label="Impostazioni"><i data-lucide="arrow-left" class="icon"></i></a>
+  <h1>Aspetto</h1>
+</div>
+
+<form method="post" id="appearance-form" novalidate class="settings-stack">
+  {{ form.hidden_tag() }}
+
+  <section class="card settings-section">
+    <h2 class="settings-section-title">Icone</h2>
+    <p class="hint">Un nome da <a href="https://lucide.dev/icons" target="_blank" rel="noopener">lucide.dev</a>: l'anteprima cambia mentre scrivi.</p>
+    <div class="icon-pref-group">
+      <span class="field-label">Quantità nei nuovi viaggi</span>
+      {{ icon_row(form.icon_fixed, 'hash', 'preview-fixed') }}
+      {{ icon_row(form.icon_per_day, 'repeat', 'preview-per_day') }}
+      {{ icon_row(form.icon_manual, 'hand', 'preview-manual') }}
+    </div>
+    <div class="icon-pref-group">
+      <span class="field-label">Valigie (anche nei contatori del viaggio)</span>
+      {{ icon_row(form.icon_cabina, 'briefcase', 'preview-cabina') }}
+      {{ icon_row(form.icon_stiva, 'package', 'preview-stiva') }}
+      {{ icon_row(form.icon_zaino, 'backpack', 'preview-zaino') }}
+    </div>
+    <div class="form-row" style="margin-top:14px;">
+      {{ form.column_style.label(text="Colonne del catalogo sul computer") }}
+      {{ form.column_style() }}
+      <p class="hint">Sul telefono il catalogo è già compatto, con icone e testo.</p>
+    </div>
+  </section>
+
+  <section class="card settings-section" id="menu">
+    <h2 class="settings-section-title">Ordine del menu</h2>
+    <p class="hint">Trascina dalla maniglia.</p>
+    <ul class="reorder-list item-list" data-reorder-list="top">
+      {% for key in top_order %}
+      <li data-key="{{ key }}">
+        <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true"><i data-lucide="grip-vertical" class="icon"></i></span>
+        <span>{{ labels_top[key] }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <span class="field-label" style="margin-top:12px;">Dentro "Catalogo"</span>
+    <ul class="reorder-list item-list" data-reorder-list="sub">
+      {% for key in sub_order %}
+      <li data-key="{{ key }}">
+        <span class="drag-handle" title="Trascina per riordinare" aria-hidden="true"><i data-lucide="grip-vertical" class="icon"></i></span>
+        <span>{{ labels_sub[key] }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <div id="hidden-order-inputs"></div>
+  </section>
+
+  <div class="item-save-bar">
+    {{ form.submit(class_="btn btn-primary", value="Salva") }}
+    <a href="{{ url_for('settings.index') }}" class="btn btn-ghost">Annulla</a>
   </div>
-</div>
-
-<div class="card" style="max-width:560px;">
-  <form method="post" novalidate>
-    {{ form.hidden_tag() }}
-    <div class="form-grid">
-      <div class="form-row">
-        {{ form.column_style.label }}
-        {{ form.column_style() }}
-        <p class="hint">"Automatico" mostra icone su schermi stretti (mobile) e testo su schermi larghi (desktop).</p>
-      </div>
-
-      <h3 style="font-size:14px; margin:8px 0 0;">Icona per ciascuna regola quantità</h3>
-      <p class="hint" style="margin-top:-4px;">Nome di un'icona da <a href="https://lucide.dev/icons" target="_blank" rel="noopener">lucide.dev</a>, a tua scelta.</p>
-      <div class="two-col">
-        <div class="form-row">
-          {{ form.icon_fixed.label }}
-          {{ form.icon_fixed(placeholder="hash", **{"data-icon-preview": "preview-fixed"}) }}
-          <i data-lucide="{{ form.icon_fixed.data or 'hash' }}" class="icon" id="preview-fixed" style="margin-top:6px;"></i>
-        </div>
-        <div class="form-row">
-          {{ form.icon_per_day.label }}
-          {{ form.icon_per_day(placeholder="repeat", **{"data-icon-preview": "preview-per_day"}) }}
-          <i data-lucide="{{ form.icon_per_day.data or 'repeat' }}" class="icon" id="preview-per_day" style="margin-top:6px;"></i>
-        </div>
-      </div>
-      <div class="form-row">
-        {{ form.icon_manual.label }}
-        {{ form.icon_manual(placeholder="hand", **{"data-icon-preview": "preview-manual"}) }}
-        <i data-lucide="{{ form.icon_manual.data or 'hand' }}" class="icon" id="preview-manual" style="margin-top:6px;"></i>
-      </div>
-
-      <h3 style="font-size:14px; margin:8px 0 0;">Icona per ciascuna tipologia di valigia</h3>
-      <div class="two-col">
-        <div class="form-row">
-          {{ form.icon_cabina.label }}
-          {{ form.icon_cabina(placeholder="briefcase", **{"data-icon-preview": "preview-cabina"}) }}
-          <i data-lucide="{{ form.icon_cabina.data or 'briefcase' }}" class="icon" id="preview-cabina" style="margin-top:6px;"></i>
-        </div>
-        <div class="form-row">
-          {{ form.icon_stiva.label }}
-          {{ form.icon_stiva(placeholder="package", **{"data-icon-preview": "preview-stiva"}) }}
-          <i data-lucide="{{ form.icon_stiva.data or 'package' }}" class="icon" id="preview-stiva" style="margin-top:6px;"></i>
-        </div>
-      </div>
-      <div class="form-row">
-        {{ form.icon_zaino.label }}
-        {{ form.icon_zaino(placeholder="backpack", **{"data-icon-preview": "preview-zaino"}) }}
-        <i data-lucide="{{ form.icon_zaino.data or 'backpack' }}" class="icon" id="preview-zaino" style="margin-top:6px;"></i>
-      </div>
-    </div>
-
-    <div class="flex gap-sm" style="margin-top:20px;">
-      {{ form.submit(class_="btn btn-primary") }}
-      <a href="{{ url_for('catalog.items') }}" class="btn btn-ghost">Annulla</a>
-    </div>
-  </form>
-</div>
+</form>
 {% endblock %}
 
 {% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ app_version }}"></script>
 <script>
   // Anteprima dal vivo dell'icona scritta in ciascun campo, mentre si digita.
   document.querySelectorAll("[data-icon-preview]").forEach((input) => {
@@ -76,9 +85,31 @@
     input.addEventListener("input", () => {
       const name = input.value.trim();
       if (!name) return;
-      preview.setAttribute("data-lucide", name);
-      preview.innerHTML = "";
+      const fresh = document.createElement("i");
+      fresh.id = preview.id;
+      fresh.className = "icon";
+      fresh.setAttribute("data-lucide", name);
+      const current = document.getElementById(preview.id);
+      current.replaceWith(fresh);
       if (window.lucide) window.lucide.createIcons();
+    });
+  });
+
+  // initDragReorder (dashboard.js): l'ordine si salva con il modulo, il
+  // callback non chiama nessun indirizzo.
+  document.addEventListener("DOMContentLoaded", () => {
+    initDragReorder('[data-reorder-list="top"]', "li", ".drag-handle", () => {});
+    initDragReorder('[data-reorder-list="sub"]', "li", ".drag-handle", () => {});
+  });
+  document.getElementById("appearance-form").addEventListener("submit", () => {
+    const container = document.getElementById("hidden-order-inputs");
+    container.innerHTML = "";
+    [["top", "top_order"], ["sub", "sub_order"]].forEach(([list, name]) => {
+      document.querySelectorAll(`[data-reorder-list="${list}"] li`).forEach((li) => {
+        const input = document.createElement("input");
+        input.type = "hidden"; input.name = name; input.value = li.dataset.key;
+        container.appendChild(input);
+      });
     });
   });
 </script>

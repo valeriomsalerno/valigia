@@ -160,7 +160,8 @@ def test_full_walkthrough(app):
     assert "Cosmolite" in resp.data.decode("utf-8")
 
     # --- Gestione valigie del viaggio (personale) --------------------------------
-    resp = admin.get(f"/viaggi/{trip_id}/valigie")
+    # Dalla v3.33.0 le valigie del viaggio stanno nella sua pagina Impostazioni.
+    resp = admin.get(f"/viaggi/{trip_id}/valigie", follow_redirects=True)
     assert resp.status_code == 200
     assert "Cosmolite" in resp.data.decode("utf-8")
 
@@ -244,7 +245,7 @@ def test_full_walkthrough(app):
     assert resp.status_code == 403
 
     # Il familiare gestisce le proprie valigie senza toccare quelle dell'admin.
-    resp = member.get(f"/viaggi/{trip_id}/valigie")
+    resp = member.get(f"/viaggi/{trip_id}/valigie", follow_redirects=True)
     assert resp.status_code == 200
     assert "Cosmolite" not in resp.data.decode("utf-8")  # quella è dell'admin
 

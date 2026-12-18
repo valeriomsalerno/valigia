@@ -2730,3 +2730,227 @@ body.editing-table-columns .col-resize-handle { display: block; }
   table.categories-table.compact-rows td.cell-name input,
   table.categories-table.compact-rows td.cell-icon input { padding: 5px 8px !important; font-size: 16px; }
 }
+
+
+/* =============================================================================
+   Testata del viaggio compatta sul telefono (v3.33.0)
+   -----------------------------------------------------------------------------
+   La carta d'imbarco occupava ~760px: meta, date e barra sopra, poi una riga
+   per ogni cifra e una scheda per ogni valigia. Facendo la valigia il primo
+   oggetto arrivava solo dopo uno schermo intero. Qui: meta e date su due righe,
+   la barra, poi cifre e valigie come etichette che vanno a capo. Stesso markup
+   (il JS aggiorna gli stessi data-stat), sul computer non cambia nulla.
+   ============================================================================= */
+@media (max-width: 680px) {
+  .boarding-pass { margin-top: 10px; border-radius: var(--radius-md); }
+  .bp-main { padding: 14px 16px 12px; }
+  .bp-eyebrow { display: none; }
+  .bp-destination { font-size: 24px; margin: 0 0 4px; }
+  .bp-dates { font-size: 13px; gap: 6px; margin-bottom: 10px; }
+  .bp-dates .icon { width: 14px; height: 14px; }
+  .bp-progress-label { font-size: 12px; margin-bottom: 4px; }
+  .bp-progress-track { height: 6px; }
+  .bp-main > p.text-sm { margin-top: 8px !important; font-size: 12.5px; }
+
+  .bp-stub {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .bp-countdown, .bp-stat-row, .bp-luggage-row {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.07);
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  .bp-countdown .num { font-size: 13px; }
+  .bp-countdown .unit { font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--ivory); }
+  .bp-countdown .unit br { display: none; }
+  /* Il numero prima della parola: "9 da preparare" si legge al volo. */
+  .bp-stat-row .n { order: -1; }
+  .bp-stat-row > span:not(.n) { text-transform: lowercase; color: rgba(246, 242, 233, 0.8); }
+  .bp-luggage-block { display: contents; }
+  .bp-luggage-row { background: rgba(203, 160, 82, 0.16); }
+  .bp-luggage-top { gap: 5px; font-size: 12px; }
+  .bp-luggage-type { font-size: 11px; }
+  .bp-luggage-top .n { order: -1; }
+  .bp-luggage-bottom { flex-direction: row; gap: 5px; margin: 0; font-size: 11.5px; }
+  .bp-luggage-name { display: none; }
+
+  /* Categorie su una riga sola che scorre di lato (erano tre righe). */
+  .category-tabs-label { display: none; }
+  .category-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    /* Fino ai bordi dello schermo (il contenitore ha 20px di margine). */
+    margin: 10px -20px 6px;
+    padding: 2px 20px 4px;
+  }
+  .category-tabs::-webkit-scrollbar { display: none; }
+  .category-tab { flex: 0 0 auto; }
+}
+
+/* =============================================================================
+   Pagina unica del viaggio (v3.33.0, trips/edit.html)
+   ============================================================================= */
+.trip-settings { max-width: 640px; display: flex; flex-direction: column; gap: 16px; margin-top: 14px; }
+.trip-settings > .flash { margin: 0; }
+.trip-settings-card { padding: 18px 20px; scroll-margin-top: 76px; }
+.trip-settings-title { font-size: 16px; margin: 0 0 12px; }
+.trip-settings-card > p + p { margin-top: 6px; }
+/* minmax(0, …): un campo data ha una larghezza minima propria e, con 1fr,
+   allargava la griglia oltre il riquadro (tutti i campi uscivano a destra). */
+.two-col.two-col--keep { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.two-col--keep input, .two-col--keep select { min-width: 0; width: 100%; }
+.trip-cover-block { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+.trip-cover-block .cover-preview-wrap { margin-bottom: 0; }
+.cover-preview-empty { display: none; }
+.cover-preview-wrap.is-empty { display: grid; place-items: center; aspect-ratio: 16 / 4; }
+.cover-preview-wrap.is-empty .cover-preview { display: none; }
+.cover-preview-wrap.is-empty .cover-preview-empty { display: block; width: 28px; height: 28px; color: var(--ink-300); }
+.trip-cover-actions { display: flex; gap: 6px; align-items: center; }
+.trip-cover-actions input[type=text] {
+  flex: 1 1 auto; min-width: 0;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--paper); font-size: 16px;
+}
+.trip-cover-upload { margin: 0; }
+.trip-settings-card .item-save-bar { margin: 16px -20px -18px; padding-left: 20px; padding-right: 20px; }
+
+.trip-settings-list { list-style: none; margin: 0; padding: 0; }
+.trip-settings-list > li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  padding: 8px 0; border-top: 1px solid var(--line);
+}
+.trip-settings-list > li:first-child { border-top: none; padding-top: 0; }
+.trip-settings-name { font-weight: 600; min-width: 0; }
+.trip-settings-end { margin: 0 0 0 auto; }
+.trip-settings-sub { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; }
+.trip-settings-add, .trip-settings-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.trip-settings-add form, .trip-settings-actions form { margin: 0; }
+.trip-settings-actions { margin: 0 0 8px; }
+.trip-settings-inline { display: flex; gap: 6px; margin-top: 12px; align-items: center; }
+.trip-settings-inline select { flex: 1 1 auto; min-width: 0; }
+.btn-danger-text { color: var(--red); }
+
+/* Intestazione di una pagina secondaria: indietro e titolo sulla stessa riga. */
+.page-header.page-header--compact { justify-content: flex-start; gap: 10px; flex-wrap: nowrap; }
+.page-header--compact h1 { margin: 0; }
+
+/* =============================================================================
+   Pagine di impostazione compatte (v3.33.0): account, aspetto, utenti
+   ============================================================================= */
+.settings-stack { max-width: 620px; display: flex; flex-direction: column; gap: 16px; }
+.settings-section { padding: 18px 20px; scroll-margin-top: 76px; }
+.settings-section-title { font-size: 16px; margin: 0 0 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.settings-section-title .status-pill { font-size: 11px; padding: 2px 8px; font-family: var(--font-body); }
+.settings-section .item-save-bar, .settings-stack > .item-save-bar { margin: 0; }
+.settings-inline { display: flex; gap: 6px; align-items: center; }
+.settings-inline input[type=text] {
+  flex: 1 1 auto; min-width: 0;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--paper); font-size: 16px;
+}
+.settings-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.settings-actions form { margin: 0; }
+.settings-links { padding: 4px; max-width: 620px; }
+.settings-link-text small .status-pill { font-size: 10.5px; padding: 1px 7px; margin-left: 4px; }
+
+/* Aspetto: una riga per icona, anteprima a sinistra del campo. */
+.icon-pref-group { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.icon-pref-row { display: grid; grid-template-columns: 22px 88px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 14px; }
+.icon-pref-row .icon { width: 18px; height: 18px; color: var(--brass-600); }
+.icon-pref-row input {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  background: var(--paper); font-size: 16px;
+}
+
+/* Intestazione con titolo e un pulsante sulla stessa riga anche sul
+   telefono (la regola generale manda i pulsanti a capo e a destra). */
+.page-header.page-header--row { flex-wrap: nowrap; align-items: center; }
+.page-header--row h1 { margin: 0; }
+@media (max-width: 640px) {
+  .page-header.page-header--row > .flex { width: auto; }
+}
+
+/* Home: lista della spesa in sospeso, viaggi in programma e conclusi. */
+.home-shopping-strip {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px; margin-bottom: 16px;
+  text-decoration: none; color: inherit;
+}
+.home-shopping-strip > .icon:first-child { color: var(--red); }
+.home-shopping-strip > .text-muted { margin-left: auto; font-size: 13px; }
+.home-shopping-strip > .icon:last-child { color: var(--ink-300); }
+.home-trips { padding: 10px 10px 6px; margin-bottom: 16px; }
+.home-trips-title {
+  font-size: 13px; font-family: inherit; font-weight: 600; letter-spacing: 0.04em;
+  text-transform: uppercase; color: var(--ink-500); margin: 4px 6px 6px;
+}
+.trip-card-row--featured { grid-template-columns: 1fr auto; }
+.trip-card-row--featured .trip-card-thumb { grid-column: 1 / -1; width: 100%; height: 120px; }
+.trip-card-row--featured .trip-card-info h3 { font-size: 19px; }
+.trip-card-bar { height: 5px; border-radius: 999px; background: var(--navy-100); margin-top: 8px; overflow: hidden; }
+.trip-card-bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--brass-700), var(--brass-600)); border-radius: 999px; }
+.trip-card-row.is-past .trip-card-thumb { opacity: 0.75; }
+.trip-card-row.is-past h3 { font-weight: 600; }
+@media (max-width: 680px) {
+  .trip-card-row { grid-template-columns: 64px 1fr auto; gap: 10px; padding: 10px 8px; }
+  .trip-card-thumb { width: 64px; height: 48px; }
+  .trip-card-row--featured { grid-template-columns: 1fr auto; }
+  .trip-card-row--featured .trip-card-thumb { width: 100%; height: 110px; }
+  .trip-card-progress { width: auto; }
+}
+
+/* Stato dell'"uso offline" nel menu utente. */
+.dropdown-status { display: block; padding: 0 12px; font-size: 12px; color: var(--ink-500); }
+.dropdown-status:empty { display: none; }
+
+/* =============================================================================
+   Calendario compatto (v3.33.0)
+   -----------------------------------------------------------------------------
+   Cinque giorni senza nulla occupavano ~1.900px: titolo grande per giorno,
+   "Nessun oggetto assegnato", e un riquadro "Luoghi e meteo" anche vuoto.
+   ============================================================================= */
+.calendar-hint { margin-bottom: 12px; }
+.calendar-days { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.calendar-day { padding: 14px 16px; }
+.calendar-day-title { font-size: 15px; margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.calendar-day-title .icon { color: var(--brass-600); width: 16px; height: 16px; }
+.calendar-day .calendar-other-objects { margin-top: 8px; margin-bottom: 4px; padding-top: 8px; }
+.calendar-day .calendar-other-objects:not([open]) summary { margin-bottom: 0; }
+.calendar-day .calendar-clothes { border-top: none; padding-top: 0; }
+.calendar-day .calendar-clothes summary { color: var(--ink-700); }
+.calendar-day-weather { margin-top: 10px; padding: 12px; }
+.calendar-day-weather.is-empty { background: none; padding: 0; }
+.calendar-day-weather.is-empty .calendar-location-search { margin-top: 0; }
+
+/* Azioni nell'intestazione: un pulsante principale e un menu "⋯" (v3.33.0). */
+.page-header-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.dropdown-toggle.page-more-toggle { color: var(--ink-500); border-color: var(--line); padding: 6px 9px; }
+.dropdown-menu.dropdown-menu--right { left: auto; right: 0; }
+
+/* Telefono: titolo e azione principale sulla stessa riga, senza le due
+   o tre righe di spiegazione sotto il titolo (circa 170px prima del
+   contenuto in ogni pagina). Le spiegazioni restano sul computer. */
+@media (max-width: 680px) {
+  .page-header { margin-bottom: 14px; gap: 10px; }
+  .page-header h1 { font-size: 22px; }
+  .page-header > div > p { display: none; }
+  .page-header > .btn-brass, .page-header-actions .btn-brass { padding: 7px 12px; font-size: 13px; }
+}
+
+/* Suggerimenti anche fuori da un .form-row (v3.33.0): senza, uscivano in
+   testo pieno, grande quanto il contenuto. */
+p.hint { font-size: 12px; color: var(--ink-500); margin: 4px 0 0; }
+/* La vecchia pagina Valigie metteva le spunte in colonna, centrate. */
+.trip-settings-list .share-luggage-form.trip-settings-sub { flex-direction: row; align-items: center; justify-content: flex-start; text-align: left; }

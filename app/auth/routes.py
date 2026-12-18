@@ -223,11 +223,16 @@ def change_password():
             # accesso si superava reinserendo la password provvisoria.
             flash("La nuova password deve essere diversa da quella attuale.", "error")
         else:
+            was_forced = current_user.must_change_password
             current_user.set_password(form.new_password.data)
             current_user.must_change_password = False
             db.session.commit()
             flash("Password aggiornata con successo.", "success")
-            return redirect(url_for("dashboard.index"))
+            # Dal cambio obbligato al primo accesso si entra nell'app; da
+            # "Il tuo account" si torna lì.
+            if was_forced:
+                return redirect(url_for("dashboard.index"))
+            return redirect(url_for("users.edit_user", user_id=current_user.id, _anchor="password"))
 
     # Se l'utente è obbligato al cambio password, glielo ricordiamo in UI
     forced = current_user.must_change_password

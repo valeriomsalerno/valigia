@@ -8,39 +8,48 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.32.0 — 18 dicembre 2026 — Un solo modulo per l'oggetto, elenchi compatti
+## v3.33.0 — 18 dicembre 2026 — Meno pagine, meno tocchi
 
 Nessuna modifica al database. Per tornare indietro: etichetta
-`stabile-3.31.0`.
+`stabile-3.32.0`.
 
-### Tutto l'oggetto in una schermata
+### Home = i tuoi viaggi
 
-La pagina dell'oggetto e il pannello (i) del viaggio mostrano lo stesso
-modulo, con tutto in vista: foto, nome, categoria, icona, quantità nei
-nuovi viaggi (il numero compare accanto solo quando serve), valigia
-prevista, peso, note e modelli. Un solo "Salva", sempre in fondo allo
-schermo.
+La Home mostra il prossimo viaggio in evidenza, poi gli altri in
+programma e quelli conclusi; in cima, se c'è, quanto resta da comprare.
+Il menu perde "Home" (era la stessa cosa di "Viaggi") e tiene "Prossimo
+viaggio". "Prepara per l'uso offline" è nel menu utente: sul telefono
+usciva dallo schermo.
 
-- Nel pannello (i) si salvano insieme la nota del viaggio, chi lo compra
-  e l'oggetto. Se c'è un errore il pannello resta aperto con quanto hai
-  scritto.
-- Nella pagina dell'oggetto Duplica, Archivia, Elimina e lo storico nei
-  viaggi stanno sotto, in "Altro". "Salva e avanti" passa al successivo.
-- I modelli hanno i nomi delle colonne (Modello, Peso, Ne hai) sopra la
-  prima riga.
+### Una pagina sola per il viaggio
 
-### Elenchi compatti sul telefono
+La scheda "Impostazioni" del viaggio riunisce meta, date, note,
+copertina, le tue valigie, con chi lo condividi, "Azzera" ed "Elimina".
+Prima erano tre pagine (Modifica e Condividi nel menu "⋯", Valigie in
+una scheda). Chi ha ricevuto il viaggio in condivisione ci trova le
+proprie valigie.
 
-Catalogo, valigie e categorie occupano due righe per elemento invece di
-una scheda per ogni campo: un oggetto del catalogo passa da circa 190 a
-65 pixel. I valori mancanti non si scrivono più come lineette. Sul
-computer non cambia niente.
+### Lista del viaggio più corta sul telefono
 
-### Lista del viaggio
+- La testata con le cifre del viaggio occupa un quarto di prima.
+- Le categorie stanno su una riga che scorre di lato.
 
-- I nomi delle colonne non restano più fermi in cima: bastano i simboli
-  nei contatori.
-- L'avviso si apre solo dal segnale accanto al carrello, anche quando
-  l'oggetto è in una valigia diversa da quella prevista; il triangolino
-  sopra il + del contatore non c'è più.
-- Trascinando una riga, iOS non seleziona più il testo.
+### Calendario compatto
+
+Niente "Nessun oggetto assegnato" ripetuto, vestiti in una tendina,
+"Luoghi e meteo" ridotto al campo finché non scegli un luogo.
+
+### Impostazioni
+
+- "Il tuo account": nome, password e verifica in due passaggi in una
+  pagina.
+- "Aspetto": icone e ordine del menu in una pagina, con un solo Salva.
+- Utenti: una riga per persona; reimposta password, due passaggi e
+  disattiva stanno nella sua pagina.
+
+### Altre pagine
+
+Sul telefono le pagine mostrano titolo e pulsante principale su una
+riga, senza le spiegazioni sotto il titolo. Nel catalogo "Vedi
+archiviati" e "Importa catalogo di base" sono nel menu "⋯". Nei moduli
+di valigia e viaggio i campi brevi stanno a coppie.

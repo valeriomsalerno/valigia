@@ -1,66 +1,40 @@
 """
 dashboard/routes.py
 ====================
-La NUOVA schermata iniziale ("/"): non è più la lista di un singolo
-viaggio (quella ora vive nel "workspace" di ogni viaggio, vedi
-app/trips/routes.py::workspace), ma una panoramica a blocchi:
+La schermata iniziale ("/") è l'elenco dei viaggi (v3.33.0): il prossimo
+in evidenza, poi gli altri in programma e quelli conclusi, con la lista
+della spesa in sospeso in cima. "/viaggi/" mostra la stessa pagina (vedi
+trips/routes.py::list_trips): prima Home e Viaggi erano due pagine con
+la stessa lista.
 
-    ┌──────────────────────────────────────────────┐
-    │  Viaggi futuri (largo)                        │
-    ├──────────────────────┬─────────────────────────┤
-    │  Catalogo (metà)      │  Valigie (metà)          │
-    ├──────────────────────────────────────────────┤
-    │  Viaggi passati (largo)                       │
-    └──────────────────────────────────────────────┘
-
-Ogni viaggio ha ora un proprio URL permanente (`/viaggi/<id>`), quindi
-qui non serve più tenere in sessione un "viaggio corrente".
+Ogni viaggio ha un proprio URL permanente (`/viaggi/<id>`), quindi
+qui non serve tenere in sessione un "viaggio corrente".
 """
 
 from flask import Blueprint, render_template, request
 from flask_login import login_required, current_user
 
-from app.models import Trip, Category, Item, Luggage
+from app.models import Trip
 from app.utils import accessible_trips_query, trip_stats, trip_shopping_summary, quick_search
 
 dashboard_bp = Blueprint("dashboard", __name__, template_folder="../templates/dashboard")
 
 
+def trips_overview():
+    all_trips = accessible_trips_query(current_user).all()
+    upcoming = sorted((t for t in all_trips if not t.is_past), key=lambda t: t.start_date)
+    past = sorted((t for t in all_trips if t.is_past), key=lambda t: t.end_date, reverse=True)
+    return render_template(
+        "dashboard/index.html",
+        upcoming_with_stats=[(t, trip_stats(t, current_user)) for t in upcoming],
+        past_with_stats=[(t, trip_stats(t, current_user)) for t in past],
+    )
+
+
 @dashboard_bp.route("/")
 @login_required
 def index():
-    all_trips = accessible_trips_query(current_user).all()
-
-    upcoming = sorted(
-        [t for t in all_trips if not t.is_past],
-        key=lambda t: t.start_date,
-    )
-    past = sorted(
-        [t for t in all_trips if t.is_past],
-        key=lambda t: t.end_date,
-        reverse=True,
-    )
-
-    upcoming_with_stats = [(t, trip_stats(t, current_user)) for t in upcoming]
-    past_with_stats = [(t, trip_stats(t, current_user)) for t in past[:6]]
-
-    catalog_summary = {
-        "categorie": Category.query.filter_by(owner_id=current_user.id).count(),
-        "oggetti": Item.query.filter_by(owner_id=current_user.id, archived=False).count(),
-    }
-    luggage_list = (
-        Luggage.query.filter_by(owner_id=current_user.id, archived=False)
-        .order_by(Luggage.brand, Luggage.name).all()
-    )
-
-    return render_template(
-        "dashboard/index.html",
-        upcoming_with_stats=upcoming_with_stats,
-        past_with_stats=past_with_stats,
-        past_total=len(past),
-        catalog_summary=catalog_summary,
-        luggage_list=luggage_list,
-    )
+    return trips_overview()
 
 
 @dashboard_bp.route("/lista-della-spesa")

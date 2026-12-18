@@ -37,7 +37,7 @@ from app.forms import TripForm, ShareTripForm
 from app.access import get_accessible_trip_or_403
 from app.utils import (
     sync_trip_items, ensure_default_trip_luggages, recompute_automatic_quantities,
-    resync_trip_with_catalog, trip_stats, accessible_trips_query, fetch_trip_cover_image,
+    resync_trip_with_catalog, trip_stats, fetch_trip_cover_image,
     trip_shopping_summary, user_trip_luggages, luggage_display_labels, shopping_badge_counts,
     geocode_place, ensure_weather_cached, WEATHER_FORECAST_HORIZON_DAYS,
 )
@@ -65,9 +65,9 @@ def _populate_copy_choices(form: TripForm) -> None:
 @trips_bp.route("/")
 @login_required
 def list_trips():
-    all_trips = accessible_trips_query(current_user).order_by(Trip.start_date.desc()).all()
-    trips_with_stats = [(t, trip_stats(t, current_user)) for t in all_trips]
-    return render_template("trips/list.html", trips_with_stats=trips_with_stats)
+    """Stessa pagina della Home (v3.33.0): vedi dashboard/routes.py::trips_overview."""
+    from app.dashboard.routes import trips_overview
+    return trips_overview()
 
 
 @trips_bp.route("/nuovo", methods=["GET", "POST"])
@@ -245,13 +245,26 @@ def stats_live(trip_id):
 @trips_bp.route("/<int:trip_id>/modifica", methods=["GET", "POST"])
 @login_required
 def edit(trip_id):
+    """
+    Pagina unica del viaggio (v3.33.0): meta, date, note e copertina, le
+    tue valigie, con chi è condiviso, azzera ed elimina. Prima erano tre
+    pagine (Modifica e Condividi nel menu "⋯", Valigie in una scheda) e
+    la copertina aveva tre comandi separati sotto il "Salva".
+
+    La aprono tutti i collaboratori, perché ognuno gestisce qui le
+    proprie valigie; meta, date e condivisione restano del proprietario
+    (il POST di questo modulo e le sezioni relative sono solo suoi).
+    """
     trip = get_accessible_trip_or_403(trip_id)
-    _owner_required(trip)
+    is_owner = trip.owner_id == current_user.id
+    if request.method == "POST":
+        _owner_required(trip)
 
-    form = TripForm(obj=trip)
-    _populate_copy_choices(form)
+    form = TripForm(obj=trip) if is_owner else None
+    if form is not None:
+        _populate_copy_choices(form)
 
-    if form.validate_on_submit():
+    if form is not None and form.validate_on_submit():
         old_days = trip.days
         destination_changed = trip.destination != form.destination.data.strip()
         terms_changed = (trip.cover_search_terms or "") != (form.cover_search_terms.data or "").strip()
@@ -298,7 +311,10 @@ def edit(trip_id):
         flash(f'Viaggio "{trip.destination}" aggiornato.', "success")
         return redirect(url_for("trips.workspace", trip_id=trip.id))
 
-    return render_template("trips/form.html", form=form, trip=trip, has_trips=True)
+    context = _trip_luggage_context(trip)
+    if is_owner:
+        context["share_form"] = _share_form(trip)
+    return render_template("trips/edit.html", form=form, trip=trip, is_owner=is_owner, **context)
 
 
 @trips_bp.route("/<int:trip_id>/aggiorna-copertina", methods=["POST"])
@@ -459,7 +475,7 @@ def delete(trip_id):
     db.session.delete(trip)
     db.session.commit()
     flash(f'Viaggio "{nome}" eliminato.', "success")
-    return redirect(url_for("trips.list_trips"))
+    return redirect(url_for("dashboard.index"))
 
 
 @trips_bp.route("/<int:trip_id>/ricalcola", methods=["POST"])
@@ -494,9 +510,20 @@ def recompute(trip_id):
 @trips_bp.route("/<int:trip_id>/condividi", methods=["GET", "POST"])
 @login_required
 def manage_sharing(trip_id):
+    """La sezione "Con chi lo condividi" sta nella pagina del viaggio
+    (trips.edit): qui resta solo l'invio, e il vecchio indirizzo ci porta."""
     trip = get_accessible_trip_or_403(trip_id)
     _owner_required(trip)
 
+    form = _share_form(trip)
+    if request.method == "POST" and form.user_id.choices and form.validate_on_submit():
+        db.session.add(TripShare(trip_id=trip.id, user_id=form.user_id.data))
+        db.session.commit()
+        flash("Viaggio condiviso.", "success")
+    return redirect(_settings_url(trip, "condividi"))
+
+
+def _share_form(trip) -> ShareTripForm:
     form = ShareTripForm()
     already_shared_ids = {s.user_id for s in trip.shares}
     shareable_users = User.query.filter(
@@ -505,14 +532,12 @@ def manage_sharing(trip_id):
     form.user_id.choices = [
         (u.id, u.display_name) for u in shareable_users if u.id not in already_shared_ids
     ]
+    return form
 
-    if request.method == "POST" and form.user_id.choices and form.validate_on_submit():
-        db.session.add(TripShare(trip_id=trip.id, user_id=form.user_id.data))
-        db.session.commit()
-        flash("Viaggio condiviso.", "success")
-        return redirect(url_for("trips.manage_sharing", trip_id=trip.id))
 
-    return render_template("trips/sharing.html", trip=trip, form=form)
+def _settings_url(trip, section: str) -> str:
+    """Pagina del viaggio, alla sezione indicata (valigie, condividi, altro)."""
+    return url_for("trips.edit", trip_id=trip.id, _anchor=section)
 
 
 @trips_bp.route("/<int:trip_id>/condividi/<int:share_id>/rimuovi", methods=["POST"])
@@ -531,7 +556,7 @@ def remove_sharing(trip_id, share_id):
     db.session.delete(share)
     db.session.commit()
     flash("Condivisione rimossa. La sua lista resta conservata: la ritrova se ricondividi il viaggio.", "success")
-    return redirect(url_for("trips.manage_sharing", trip_id=trip.id))
+    return redirect(_settings_url(trip, "condividi"))
 
 
 # ---------------------------------------------------------------------------
@@ -545,7 +570,7 @@ def manage_luggage(trip_id):
     if request.method == "POST":
         if trip.is_frozen:
             flash(FROZEN_MESSAGE, "error")
-            return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+            return redirect(_settings_url(trip, "valigie"))
         luggage_id = request.form.get("luggage_id", type=int)
         luggage = Luggage.query.filter_by(id=luggage_id, owner_id=current_user.id, archived=False).first_or_404()
 
@@ -566,8 +591,13 @@ def manage_luggage(trip_id):
                 db.session.add(TripItemQty(trip_item_id=ti.id, trip_luggage_id=new_tl.id, quantity=0))
             db.session.commit()
             flash(f'"{luggage.display_name}" aggiunta a questo viaggio.', "success")
-        return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+        return redirect(_settings_url(trip, "valigie"))
 
+    return redirect(_settings_url(trip, "valigie"))
+
+
+def _trip_luggage_context(trip) -> dict:
+    """Le valigie dell'utente nel viaggio, per la sezione della pagina del viaggio."""
     my_active = [tl for tl in trip.trip_luggages if tl.user_id == current_user.id and tl.luggage is not None]
     my_active.sort(key=lambda tl: (LuggageType.sort_key(tl.luggage.tipologia), tl.sort_order))
     my_active_luggage_ids = {tl.luggage_id for tl in my_active}
@@ -588,9 +618,9 @@ def manage_luggage(trip_id):
 
     other_collaborators = [u for u in trip.collaborators() if u.id != current_user.id]
 
-    return render_template(
-        "trips/luggage.html", trip=trip, my_active=my_active,
-        my_available_luggage=my_available_luggage, my_active_luggage_ids=my_active_luggage_ids,
+    return dict(
+        my_active=my_active,
+        inactive_luggage=[lug for lug in my_available_luggage if lug.id not in my_active_luggage_ids],
         shared_with_me=shared_with_me, other_collaborators=other_collaborators,
         frozen=trip.is_frozen,
     )
@@ -611,7 +641,7 @@ def share_trip_luggage(trip_id, trip_luggage_id):
         abort(403)
     if trip.is_frozen:
         flash(FROZEN_MESSAGE, "error")
-        return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+        return redirect(_settings_url(trip, "valigie"))
 
     from app.models import TripLuggageShare
 
@@ -624,7 +654,7 @@ def share_trip_luggage(trip_id, trip_luggage_id):
     db.session.commit()
 
     flash(f'Condivisione di "{tl.luggage.display_name}" aggiornata.', "success")
-    return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+    return redirect(_settings_url(trip, "valigie"))
 
 
 @trips_bp.route("/<int:trip_id>/valigie/<int:trip_luggage_id>/rimuovi", methods=["POST"])
@@ -636,17 +666,17 @@ def remove_trip_luggage(trip_id, trip_luggage_id):
         abort(403)
     if trip.is_frozen:
         flash(FROZEN_MESSAGE, "error")
-        return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+        return redirect(_settings_url(trip, "valigie"))
 
     my_count = sum(1 for x in trip.trip_luggages if x.user_id == current_user.id)
     if my_count <= 1:
         flash("Deve rimanere almeno una tua valigia attiva per il viaggio.", "error")
-        return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+        return redirect(_settings_url(trip, "valigie"))
 
     db.session.delete(tl)
     db.session.commit()
     flash("Valigia rimossa da questo viaggio.", "success")
-    return redirect(url_for("trips.manage_luggage", trip_id=trip.id))
+    return redirect(_settings_url(trip, "valigie"))
 
 
 # ---------------------------------------------------------------------------
@@ -1349,7 +1379,7 @@ def reset_all_trip_items(trip_id):
     trip = get_accessible_trip_or_403(trip_id)
     if trip.is_frozen:
         flash(FROZEN_MESSAGE, "error")
-        return redirect(url_for("trips.edit", trip_id=trip.id))
+        return redirect(_settings_url(trip, "altro"))
     my_items = TripItem.query.filter_by(trip_id=trip.id, user_id=current_user.id).all()
 
     count = 0
@@ -1365,4 +1395,4 @@ def reset_all_trip_items(trip_id):
     db.session.commit()
 
     flash(f'{count} oggetti azzerati per questo viaggio (obiettivi e "da comprare" invariati).', "success")
-    return redirect(url_for("trips.edit", trip_id=trip.id))
+    return redirect(_settings_url(trip, "altro"))

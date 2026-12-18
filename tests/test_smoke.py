@@ -1631,7 +1631,7 @@ def test_catalog_prefs_page_and_icon_helpers(app):
         "icon_cabina": "luggage", "icon_stiva": "box", "icon_zaino": "backpack",
     }, follow_redirects=True)
     assert resp.status_code == 200
-    assert "Preferenze del catalogo salvate" in resp.data.decode("utf-8")
+    assert "Aspetto salvato" in resp.data.decode("utf-8")
 
     with app.app_context():
         admin = User.query.filter_by(username="admin").first()
@@ -1846,10 +1846,14 @@ def test_nav_order_saved_and_reflected_in_page(app):
         admin = User.query.filter_by(username="admin").first()
         # Di default, l'ordine standard (Impostazioni non è più una voce
         # del menu principale: vive nel menu utente, non è riordinabile qui).
-        assert admin.nav_order == ["home", "catalogo", "viaggi", "spesa"]
+        # Dalla v3.33.0 niente "home": Viaggi è la Home.
+        assert admin.nav_order == ["viaggi", "catalogo", "spesa"]
+        # Un ordine salvato prima, con "home", la perde da solo.
+        admin.set_nav_order(["home", "spesa", "catalogo", "viaggi"], ["oggetti", "categorie", "valigie"])
+        assert admin.nav_order == ["spesa", "catalogo", "viaggi"]
 
     resp = client.post("/impostazioni/menu", data={
-        "top_order": ["viaggi", "home", "catalogo", "spesa"],
+        "top_order": ["catalogo", "viaggi", "spesa"],
         "sub_order": ["valigie", "oggetti", "categorie"],
     }, follow_redirects=True)
     assert resp.status_code == 200
@@ -1857,18 +1861,31 @@ def test_nav_order_saved_and_reflected_in_page(app):
 
     with app.app_context():
         admin = User.query.filter_by(username="admin").first()
-        assert admin.nav_order[0] == "viaggi"
+        assert admin.nav_order[0] == "catalogo"
         assert admin.catalog_submenu_order[0] == "valigie"
 
     home_html = client.get("/").data.decode("utf-8")
+    # Solo il menu: anche il logo in alto usa l'aereo.
+    nav_html = home_html.split("data-topnav")[1].split("</nav>")[0]
     # Dalla v3.28.0 l'HTML arriva senza rientri (vedi compact_html).
-    idx_viaggi = home_html.find(">\n<i data-lucide=\"plane\"")
-    idx_home = home_html.find(">\n<i data-lucide=\"layout-grid\"")
-    assert 0 < idx_viaggi < idx_home
+    idx_catalogo = nav_html.find(">\n<i data-lucide=\"library-big\"")
+    idx_viaggi = nav_html.find(">\n<i data-lucide=\"plane\"")
+    assert 0 < idx_catalogo < idx_viaggi
+    assert 'data-lucide="layout-grid" class="icon"></i> Home' not in home_html
+
+    # Stesso ordine salvato dalla pagina "Aspetto", insieme alle icone.
+    resp = client.post("/impostazioni/catalogo", data={
+        "column_style": "auto", "icon_fixed": "hash", "icon_per_day": "repeat", "icon_manual": "hand",
+        "icon_cabina": "briefcase", "icon_stiva": "package", "icon_zaino": "backpack",
+        "top_order": ["spesa", "viaggi", "catalogo"], "sub_order": ["oggetti", "categorie", "valigie"],
+    }, follow_redirects=True)
+    assert "Aspetto salvato" in resp.data.decode("utf-8")
+    with app.app_context():
+        assert User.query.filter_by(username="admin").first().nav_order[0] == "spesa"
 
     # Un ordine manomesso (voce mancante) viene rifiutato.
     resp = client.post("/impostazioni/menu", data={
-        "top_order": ["viaggi", "home"],
+        "top_order": ["viaggi", "catalogo"],
         "sub_order": ["valigie", "oggetti", "categorie"],
     }, follow_redirects=True)
     assert "Ordine non valido" in resp.data.decode("utf-8")
@@ -4306,7 +4323,10 @@ def test_calendar_multiple_locations_per_day_and_clothes_vs_other_split(app):
     # Split vestiti/altro: la maglietta è subito visibile, il powerbank è nell'elenco a parte.
     html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
     clothes_idx = html.index("calendar-options-grid")
-    other_idx = html.index("calendar-other-objects")
+    # Dalla v3.33.0 anche i vestiti sono in una tendina (calendar-clothes):
+    # quella degli altri oggetti è la sola con la classe da sola.
+    other_idx = html.index('class="calendar-other-objects"')
+    assert "Aggiungi vestiti — 1" in html
     assert "Maglietta calendario" in html[:other_idx]
     assert "Powerbank calendario" not in html[:other_idx]
     assert "Powerbank calendario" in html[other_idx:]
@@ -4496,5 +4516,5 @@ def test_workspace_has_da_indossare_filter_and_section_titles(app):
     # (2) Titoli di sezione, stesso formato di "Filtra per valigia".
     # Dalla v3.26.0 stato e valigia stanno nel pannello "Filtri", con titoli brevi.
     assert '<div class="filters-label">Stato</div>' in html
-    assert '<div class="text-sm text-muted" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>' in html
+    assert '<div class="text-sm text-muted category-tabs-label" style="margin-top:24px; margin-bottom:8px;">Filtra per categoria</div>' in html
     assert '<div class="filters-label">Valigia</div>' in html

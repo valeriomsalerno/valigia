@@ -47,7 +47,10 @@ node tests/manual_js_checks/verify_stepper_and_offline_queue.js
 - **Foto nei template**: `src` con `mini=1` (miniatura, vedi
   `app/thumbnails.py`) e l'originale in `data-full-src` per lo zoom.
 - **Pagine di un viaggio**: in cima `trip_nav(...)` da
-  `trips/_trip_nav.html`; `data-main-tabs` solo nel workspace.
+  `trips/_trip_nav.html`; `data-main-tabs` solo nel workspace. Ciò che
+  si imposta di un viaggio (meta, valigie, condivisione, azzera,
+  elimina) sta in una sezione di `trips/edit.html`, e le sue azioni
+  tornano lì con `_settings_url(trip, "<sezione>")`.
 - **Stato da conservare sul telefono** (posizione, filtri): salvalo
   anche a `visibilitychange` hidden, in localStorage; iOS chiude l'app
   senza mandare `beforeunload` e alla riapertura sessionStorage è vuoto.
