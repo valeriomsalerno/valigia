@@ -8,48 +8,28 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.33.0 — 18 dicembre 2026 — Meno pagine, meno tocchi
+## v3.34.0 — 18 dicembre 2026 — Ogni giorno
 
-Nessuna modifica al database. Per tornare indietro: etichetta
-`stabile-3.32.0`.
+Il database riceve una colonna nuova, aggiunta da sola all'avvio. Per
+tornare indietro: etichetta `stabile-3.33.0`.
 
-### Home = i tuoi viaggi
+### "Ogni giorno" nel Calendario
 
-La Home mostra il prossimo viaggio in evidenza, poi gli altri in
-programma e quelli conclusi; in cima, se c'è, quanto resta da comprare.
-Il menu perde "Home" (era la stessa cosa di "Viaggi") e tiene "Prossimo
-viaggio". "Prepara per l'uso offline" è nel menu utente: sul telefono
-usciva dallo schermo.
+In cima al Calendario c'è un riquadro dove spunti quello che metti
+tutti i giorni (boxer, calzini…). Con "Metti in tutti i giorni" ogni
+oggetto va in ogni giorno, finché ne hai in valigia. Se ha più modelli
+si alternano: cinque boxer diversi, uno al giorno. I giorni che restano
+scoperti sono indicati nell'avviso. "Togli dai giorni" li toglie tutti
+insieme.
 
-### Una pagina sola per il viaggio
+La scelta resta per i viaggi seguenti. La prima volta sono già spuntati
+gli oggetti con quantità "Per giorno".
 
-La scheda "Impostazioni" del viaggio riunisce meta, date, note,
-copertina, le tue valigie, con chi lo condividi, "Azzera" ed "Elimina".
-Prima erano tre pagine (Modifica e Condividi nel menu "⋯", Valigie in
-una scheda). Chi ha ricevuto il viaggio in condivisione ci trova le
-proprie valigie.
+Gli avvisi del Calendario sono verdi quando tutto è andato bene (prima
+erano sempre rossi).
 
-### Lista del viaggio più corta sul telefono
+### Date che non escono dal riquadro
 
-- La testata con le cifre del viaggio occupa un quarto di prima.
-- Le categorie stanno su una riga che scorre di lato.
-
-### Calendario compatto
-
-Niente "Nessun oggetto assegnato" ripetuto, vestiti in una tendina,
-"Luoghi e meteo" ridotto al campo finché non scegli un luogo.
-
-### Impostazioni
-
-- "Il tuo account": nome, password e verifica in due passaggi in una
-  pagina.
-- "Aspetto": icone e ordine del menu in una pagina, con un solo Salva.
-- Utenti: una riga per persona; reimposta password, due passaggi e
-  disattiva stanno nella sua pagina.
-
-### Altre pagine
-
-Sul telefono le pagine mostrano titolo e pulsante principale su una
-riga, senza le spiegazioni sotto il titolo. Nel catalogo "Vedi
-archiviati" e "Importa catalogo di base" sono nel menu "⋯". Nei moduli
-di valigia e viaggio i campi brevi stanno a coppie.
+Su iPhone le date di partenza e ritorno uscivano dal riquadro. Ora
+restano dentro, e se lo schermo è troppo stretto vanno una sotto
+l'altra.

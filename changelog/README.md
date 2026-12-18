@@ -29,6 +29,7 @@ Quando si rilascia una nuova versione dell'app:
 
 ## Indice delle versioni archiviate
 
+- **[CHANGELOG-3.33.0.md](CHANGELOG-3.33.0.md)** — 18 dicembre 2026. Meno pagine, meno tocchi.
 - **[CHANGELOG-3.32.0.md](CHANGELOG-3.32.0.md)** — 18 dicembre 2026. Un solo modulo per l'oggetto, elenchi compatti.
 - **[CHANGELOG-3.31.0.md](CHANGELOG-3.31.0.md)** — 18 dicembre 2026. Contatori riconoscibili, avvisi spiegati al tocco, trascinamento che scorre.
 - **[CHANGELOG-3.30.0.md](CHANGELOG-3.30.0.md)** — 18 dicembre 2026. Il viaggio sul telefono: due righe per oggetto.

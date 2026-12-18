@@ -31,7 +31,7 @@ from datetime import date, timedelta
 from app.extensions import db
 from app.models import (
     Trip, TripLuggage, Luggage, Item, Category, TripItem, TripShare, User, LuggageType,
-    TripItemQty, TripItemVariantQty, TripItemDayAssignment, TripDayLocation,
+    TripItemQty, TripItemVariantQty, TripItemDayAssignment, TripDayLocation, QuantityRule,
 )
 from app.forms import TripForm, ShareTripForm
 from app.access import get_accessible_trip_or_403
@@ -884,6 +884,41 @@ def luggage_detail_panel(trip_id, trip_luggage_id):
     )
 
 
+def _calendar_options(ti):
+    """
+    Le "opzioni" assegnabili ai giorni per una riga del viaggio: un
+    modello impacchettato per opzione, o l'oggetto se non ha modelli,
+    ciascuna con quante unità ne hai in valigia (`packed_qty`). Usata
+    dal Calendario e dal riquadro "Ogni giorno", che devono contare le
+    stesse cose.
+
+    La capacità di un'opzione è SEMPRE quante unità ne hai
+    impacchettate, MAI legata a Item.quantity_rule (bug reale: "se ho 2
+    modelli di camicia bianca a righe blu, devo poterla usare in due
+    giorni, non 3" — con la regola "Manuale" restava selezionabile
+    all'infinito). quantity_rule decide solo quanto SUGGERIRE di
+    impacchettare.
+
+    Ed è PER SINGOLA OPZIONE, non condivisa tra i modelli di uno stesso
+    oggetto (bug reale: "mostra il numero complessivo e non quello
+    effettivo dei modelli" — con un totale comune la STESSA camicia
+    bianca restava assegnabile finché gli altri modelli avevano unità).
+    """
+    if ti.item.has_variants:
+        packed_by_variant = {}
+        for vq in ti.variant_quantities:
+            if vq.quantity > 0:
+                packed_by_variant[vq.item_variant_id] = packed_by_variant.get(vq.item_variant_id, 0) + vq.quantity
+        return [{
+            "key": f"{ti.id}-{v.id}", "trip_item": ti, "variant": v,
+            "label": f"{ti.item.name} — {v.description}",
+            "packed_qty": packed_by_variant[v.id],
+        } for v in ti.item.variants if packed_by_variant.get(v.id, 0) > 0]
+    if ti.total_qty > 0:
+        return [{"key": str(ti.id), "trip_item": ti, "variant": None, "label": ti.item.name, "packed_qty": ti.total_qty}]
+    return []
+
+
 def _build_calendar_days(trip, user):
     """
     Calcola tutto il necessario alla sezione "Calendario" (vedi
@@ -904,48 +939,7 @@ def _build_calendar_days(trip, user):
             # Riga rimasta da quando il viaggio era concluso (oggetto poi
             # eliminato dal catalogo): non è più assegnabile a un giorno.
             continue
-        # La capacità di un'opzione nel Calendario è SEMPRE limitata a
-        # quante unità ne hai impacchettate — MAI legata a
-        # Item.quantity_rule (bug reale segnalato, con tanto di
-        # esempio: "se ho 2 modelli di camicia bianca a righe blu, devo
-        # poterla usare in due giorni, non 3" — quell'oggetto usava la
-        # regola "Manuale", non "Per giorno", quindi la vecchia
-        # condizione `quantity_rule == PER_DAY` non scattava mai e
-        # lasciava selezionabile all'infinito). Due grandezze diverse,
-        # non collegate: quantity_rule decide SOLO come si SUGGERISCE
-        # quanto impacchettare, non se un oggetto già impacchettato sia
-        # "consumabile" giorno per giorno una volta assegnato — quello
-        # è vero per QUALUNQUE oggetto, sempre.
-        #
-        # La capacità è PER SINGOLA OPZIONE (un modello specifico, o
-        # l'oggetto se non ne ha), NON condivisa tra i modelli di uno
-        # stesso oggetto (bug reale segnalato: "mostra il numero
-        # complessivo e non quello effettivo dei modelli" — con un pool
-        # condiviso, "Bianca" mostrava la disponibilità TOTALE di tutti
-        # i modelli insieme, non le SUE proprie unità, e restava
-        # selezionabile su più giorni finché il pool complessivo non si
-        # esauriva, anche se quella SPECIFICA camicia bianca era già
-        # finita). Un modello con 1 unità propria è selezionabile al
-        # massimo 1 volta in tutto il viaggio, indipendentemente da
-        # quante unità hanno gli ALTRI modelli dello stesso oggetto.
-        if ti.item.has_variants:
-            packed_by_variant = {}
-            for vq in ti.variant_quantities:
-                if vq.quantity > 0:
-                    packed_by_variant[vq.item_variant_id] = packed_by_variant.get(vq.item_variant_id, 0) + vq.quantity
-            for v in ti.item.variants:
-                packed_qty = packed_by_variant.get(v.id, 0)
-                if packed_qty > 0:
-                    options.append({
-                        "key": f"{ti.id}-{v.id}", "trip_item": ti, "variant": v,
-                        "label": f"{ti.item.name} — {v.description}",
-                        "packed_qty": packed_qty,
-                    })
-        elif ti.total_qty > 0:
-            options.append({
-                "key": str(ti.id), "trip_item": ti, "variant": None, "label": ti.item.name,
-                "packed_qty": ti.total_qty,
-            })
+        options.extend(_calendar_options(ti))
 
     options_by_key = {o["key"]: o for o in options}
 
@@ -1005,6 +999,33 @@ def _build_calendar_days(trip, user):
     return days, bool(options)
 
 
+def _every_day_rows(trip, user):
+    """
+    Righe del riquadro "Ogni giorno" del Calendario: una per oggetto
+    impacchettato (non per modello: si spunta "Boxer", e i modelli si
+    alternano sui giorni). `checked` viene da Item.every_day; finché non
+    se n'è spuntato nessuno si propongono gli oggetti a regola "Per
+    giorno", pensati per un'unità al giorno.
+    """
+    n_days = len(list(trip.date_range()))
+    rows = []
+    for ti in TripItem.query.filter_by(trip_id=trip.id, user_id=user.id).all():
+        options = _calendar_options(ti) if ti.item is not None else []
+        if not options:
+            continue
+        rows.append({
+            "trip_item": ti, "n_days": n_days,
+            "packed": sum(o["packed_qty"] for o in options),
+            "covered": len({a.day for a in ti.day_assignments}),
+        })
+    rows.sort(key=lambda r: r["trip_item"].display_name.lower())
+    ever_chosen = Item.query.filter_by(owner_id=user.id, every_day=True).first() is not None
+    for r in rows:
+        item = r["trip_item"].item
+        r["checked"] = item.every_day if ever_chosen else item.quantity_rule == QuantityRule.PER_DAY
+    return rows
+
+
 def _build_frozen_calendar_days(trip, trip_items):
     """
     Calendario di un viaggio CONCLUSO: sola lettura. Mostra, giorno per
@@ -1049,11 +1070,12 @@ def _calendar_frozen_response(trip):
     return redirect(url_for("trips.calendar", trip_id=trip.id))
 
 
-def _render_calendar_fragment(trip, toast=None):
+def _render_calendar_fragment(trip, toast=None, toast_kind="error"):
     days, has_packed_items = _build_calendar_days(trip, current_user)
     return render_template(
-        "trips/_calendar_days.html", trip=trip, days=days, has_packed_items=has_packed_items, toast=toast,
-        frozen=trip.is_frozen,
+        "trips/_calendar_days.html", trip=trip, days=days, has_packed_items=has_packed_items,
+        toast=toast, toast_kind=toast_kind,
+        frozen=trip.is_frozen, every_day_rows=[] if trip.is_frozen else _every_day_rows(trip, current_user),
     )
 
 
@@ -1103,6 +1125,7 @@ def calendar(trip_id):
     days, has_packed_items = _build_calendar_days(trip, current_user)
     return render_template(
         "trips/calendar.html", trip=trip, days=days, has_packed_items=has_packed_items, frozen=trip.is_frozen,
+        every_day_rows=[] if trip.is_frozen else _every_day_rows(trip, current_user),
     )
 
 
@@ -1201,7 +1224,100 @@ def calendar_assign(trip_id):
         flash(message, "success" if added and not rejected else "error" if rejected and not added else "info")
 
     if _is_ajax_request():
-        return _render_calendar_fragment(trip, toast=message)
+        return _render_calendar_fragment(trip, toast=message, toast_kind="success" if added and not rejected else "error")
+    return redirect(url_for("trips.calendar", trip_id=trip.id))
+
+
+@trips_bp.route("/<int:trip_id>/calendario/ogni-giorno", methods=["POST"])
+@login_required
+def calendar_every_day(trip_id):
+    """
+    Riquadro "Ogni giorno" del Calendario (richiesta: "selezionare alcune
+    cose che metterò tutti i giorni, così da accorciare i tempi — boxer,
+    calzini"). Con `azione=metti` ogni oggetto spuntato va in ogni giorno
+    che non ne ha già uno, finché ne hai in valigia: se ha dei modelli si
+    alternano (il giorno prende quello con più unità ancora libere, e a
+    parità uno diverso dal giorno prima — cinque boxer diversi, uno al
+    giorno, invece dello stesso finché finisce). Gli stessi limiti di
+    calendar_assign: un'unità impacchettata vale un giorno.
+    Con `azione=togli` gli oggetti spuntati spariscono da tutti i giorni.
+
+    La scelta resta sull'oggetto del catalogo (Item.every_day) per i
+    viaggi seguenti, solo per gli oggetti tuoi: quello di un altro
+    utente non si tocca.
+    """
+    trip = get_accessible_trip_or_403(trip_id)
+    if trip.is_frozen:
+        return _calendar_frozen_response(trip)
+    action = request.form.get("azione", "metti")
+    chosen_ids = {int(v) for v in request.form.getlist("trip_item_ids") if v.isdigit()}
+    shown_ids = {int(v) for v in request.form.getlist("shown_ids") if v.isdigit()}
+    mine = {ti.id: ti for ti in TripItem.query.filter_by(trip_id=trip.id, user_id=current_user.id).all()
+            if ti.item is not None}
+    chosen = [mine[i] for i in sorted(chosen_ids) if i in mine]
+
+    message = None
+    ok = True
+    if action == "togli":
+        removed = 0
+        for ti in chosen:
+            for a in list(ti.day_assignments):
+                db.session.delete(a)
+                removed += 1
+        db.session.commit()
+        message = (f"Tolti da tutti i giorni: {', '.join(ti.display_name for ti in chosen)}."
+                   if removed else "Niente da togliere.")
+    else:
+        if action == "metti":
+            for i in shown_ids & set(mine):
+                item = mine[i].item
+                if item.owner_id == current_user.id:
+                    item.every_day = i in chosen_ids
+        days = list(trip.date_range())
+        added = 0
+        short = []
+        for ti in chosen:
+            options = _calendar_options(ti)
+            used = {}
+            for a in ti.day_assignments:
+                key = f"{a.trip_item_id}-{a.item_variant_id}" if a.item_variant_id else str(a.trip_item_id)
+                used[key] = used.get(key, 0) + 1
+            remaining = {o["key"]: o["packed_qty"] - used.get(o["key"], 0) for o in options}
+            covered = {a.day for a in ti.day_assignments}
+            missing = 0
+            last_key = None
+            for day in days:
+                if day in covered:
+                    continue
+                free = [o for o in options if remaining[o["key"]] > 0]
+                if not free:
+                    missing += 1
+                    continue
+                best = max(remaining[o["key"]] for o in free)
+                pick = next((o for o in free if remaining[o["key"]] == best and o["key"] != last_key),
+                            next(o for o in free if remaining[o["key"]] == best))
+                db.session.add(TripItemDayAssignment(
+                    trip_item_id=ti.id, item_variant_id=pick["variant"].id if pick["variant"] else None, day=day,
+                ))
+                remaining[pick["key"]] -= 1
+                last_key = pick["key"]
+                added += 1
+            if missing:
+                short.append(f"{ti.display_name}: {missing} giorn{'o' if missing == 1 else 'i'} scopert{'o' if missing == 1 else 'i'}")
+        db.session.commit()
+        if not chosen:
+            message = "Scelta salvata: nessun oggetto da mettere ogni giorno."
+        elif added:
+            message = f"Aggiunti {added} oggetti ai giorni del viaggio."
+        else:
+            message = "Erano già in tutti i giorni."
+        if short:
+            message += " Non ne hai abbastanza in valigia — " + "; ".join(short) + "."
+            ok = bool(added)
+
+    if _is_ajax_request():
+        return _render_calendar_fragment(trip, toast=message, toast_kind="success" if ok else "error")
+    flash(message, "success" if ok else "error")
     return redirect(url_for("trips.calendar", trip_id=trip.id))
 
 

@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.33.0** (rilasciata 18 dicembre 2026). Changelog
+**Versione corrente: v3.34.0** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,50 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.72. "Ogni giorno" nel Calendario, date su iPhone (v3.34.0)
+
+Ritorno indietro: `stabile-3.33.0`. Migrazione v31: `items.every_day`
+(spento per gli oggetti che c'erano; tornare alla 3.33.0 la lascia lì
+senza danni, la vecchia versione la ignora).
+
+**Ogni giorno.** Richiesta: "selezionare alcune cose che metterò tutti
+i giorni, così da accorciare i tempi (boxer, calzini)". In cima al
+Calendario un riquadro con una riga per oggetto in valigia (non per
+modello) e "giorni coperti / unità in valigia". "Metti in tutti i
+giorni" (`trips.calendar_every_day`, `azione=metti`) mette ogni oggetto
+spuntato in ogni giorno che non ne ha già uno, finché ci sono unità:
+un'unità vale un giorno, come in `calendar_assign`. Con i modelli il
+giorno prende quello con più unità libere e, a parità, uno diverso dal
+giorno prima, così cinque boxer diversi vanno uno al giorno invece di
+esaurire prima lo stesso. Le opzioni (modelli impacchettati e loro
+unità) vengono da `_calendar_options`, la stessa funzione del resto del
+Calendario. I giorni che restano scoperti sono elencati nell'avviso.
+"Togli dai giorni" (`azione=togli`) toglie gli spuntati da tutti i
+giorni, senza cambiare la scelta.
+
+La scelta si salva su `Item.every_day`, solo per gli oggetti di chi la
+fa (un oggetto pubblico di un altro utente non si tocca), e torna
+spuntata nei viaggi seguenti. Finché non se n'è salvato nessuno si
+propongono gli oggetti a regola "Per giorno". Il riquadro è aperto
+finché nessuno degli spuntati è nei giorni, poi diventa una riga con i
+nomi.
+
+Gli avvisi del Calendario ora sono verdi quando è andato tutto bene:
+erano sempre rossi, anche "2 oggetti aggiunti". Il pulsante premuto
+(`e.submitter`) viene aggiunto al FormData a mano, perché il modulo ne
+ha due.
+
+**Date su iPhone.** Nella pagina del viaggio le date uscivano dal
+riquadro: Safari dà al campo data una larghezza minima sua, che ignora
+`width: 100%`. Il campo data ora è senza aspetto di sistema, con
+`min-width: 0` (il calendario di iOS si apre lo stesso).
+`.two-col--keep` usa `repeat(auto-fit, minmax(min(100%, 130px), 1fr))`:
+se due campi non ci stanno vanno uno sotto l'altro invece di uscire.
+`.form-grid` ha una colonna `minmax(0, 1fr)`: con la colonna implicita
+`auto` un solo campo largo spingeva fuori tutti gli altri. Provato a
+320, 360, 375 e 390px simulando la larghezza minima di Safari (non c'è
+un WebKit nell'ambiente di prova).
 
 ## 4.71. Sezioni razionalizzate: Home, pagina del viaggio, account, aspetto (v3.33.0)
 

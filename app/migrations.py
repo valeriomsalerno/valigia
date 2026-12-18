@@ -1106,6 +1106,15 @@ def _migrate_to_v30(conn) -> None:
     _add_column(conn, "item_variants", "photo_rev", "INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_to_v31(conn) -> None:
+    """
+    v3.34.0 — items.every_day: gli oggetti che si mettono ogni giorno,
+    ricordati dal riquadro "Ogni giorno" del Calendario. Spento per gli
+    oggetti che c'erano già.
+    """
+    _add_column(conn, "items", "every_day", "BOOLEAN NOT NULL DEFAULT 0")
+
+
 # Elenco ordinato delle migrazioni: indice 0 porta alla versione 1, ecc.
 _MIGRATIONS = [
     _migrate_to_v1,
@@ -1138,6 +1147,7 @@ _MIGRATIONS = [
     _migrate_to_v28,
     _migrate_to_v29,
     _migrate_to_v30,
+    _migrate_to_v31,
 ]
 
 

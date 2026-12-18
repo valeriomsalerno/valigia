@@ -176,6 +176,9 @@ def test_migration_preserves_data_and_upgrades_schema(old_db_path, monkeypatch):
         cols = {r[1] for r in db.session.execute(db.text("PRAGMA table_info(item_variants)")).fetchall()}
         assert "photo_rev" in cols
 
+        # --- v3.34.0: "ogni giorno" spento per gli oggetti che c'erano già.
+        assert Item.query.get(1).every_day is False
+
         # --- v3.19.0: trip_items.item_id ora può essere vuoto (viaggi
         # conclusi il cui oggetto è stato eliminato dal catalogo). ------------
         info = {r[1]: r for r in db.session.execute(db.text("PRAGMA table_info(trip_items)")).fetchall()}

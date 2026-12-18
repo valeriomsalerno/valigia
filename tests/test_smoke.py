@@ -4322,6 +4322,9 @@ def test_calendar_multiple_locations_per_day_and_clothes_vs_other_split(app):
 
     # Split vestiti/altro: la maglietta è subito visibile, il powerbank è nell'elenco a parte.
     html = client.get(f"/viaggi/{trip_id}/calendario").data.decode("utf-8")
+    # Solo i giorni: dalla v3.34.0 il riquadro "Ogni giorno" in cima
+    # elenca tutti gli oggetti in valigia, vestiti e no.
+    html = html[html.index('<div class="calendar-days">'):]
     clothes_idx = html.index("calendar-options-grid")
     # Dalla v3.33.0 anche i vestiti sono in una tendina (calendar-clothes):
     # quella degli altri oggetti è la sola con la classe da sola.

@@ -1,7 +1,7 @@
 {% from "_macros.html" import item_icon_or_emoji %}
 
 {% if toast %}
-<div data-calendar-toast hidden>{{ toast }}</div>
+<div data-calendar-toast data-kind="{{ toast_kind or 'error' }}" hidden>{{ toast }}</div>
 {% endif %}
 
 {% macro option_thumb(o) %}
@@ -49,6 +49,39 @@
   <span><strong>Viaggio concluso:</strong> il calendario mostra cosa avevi assegnato a ciascun giorno e non si può più modificare.
     Per farlo, <a href="{{ url_for('trips.edit', trip_id=trip.id) }}">sposta la data di ritorno</a> a oggi o più avanti.</span>
 </div>
+{% endif %}
+
+{# "Ogni giorno" (v3.34.0): boxer, calzini e simili si spuntano una volta
+   e vanno in tutti i giorni in un tocco, invece di aprire la tendina di
+   ogni giorno. Aperto finché nessuno degli oggetti spuntati è nei giorni. #}
+{% if every_day_rows %}
+{% set chosen_rows = every_day_rows | selectattr('checked') | list %}
+<details class="card calendar-everyday" {{ 'open' if not (chosen_rows | selectattr('covered') | list) }} data-calendar-everyday>
+  <summary>
+    <span class="calendar-everyday-title"><i data-lucide="repeat" class="icon"></i> Ogni giorno</span>
+    <span class="calendar-everyday-summary">{% if chosen_rows %}{{ chosen_rows | map(attribute='trip_item.display_name') | join(', ') }}{% else %}scegli cosa metti tutti i giorni{% endif %}</span>
+  </summary>
+  <form method="post" action="{{ url_for('trips.calendar_every_day', trip_id=trip.id) }}" data-calendar-ajax-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="hint">Spunta e premi "Metti in tutti i giorni": un'unità per giorno finché ne hai in valigia, alternando i modelli. La scelta resta per i prossimi viaggi.</p>
+    <div class="calendar-everyday-list">
+      {% for r in every_day_rows %}
+      <label class="calendar-everyday-row">
+        <input type="hidden" name="shown_ids" value="{{ r.trip_item.id }}">
+        <input type="checkbox" name="trip_item_ids" value="{{ r.trip_item.id }}" {{ 'checked' if r.checked }}>
+        <span class="calendar-everyday-name">{{ r.trip_item.display_name }}</span>
+        <small class="calendar-everyday-count {{ 'is-short' if r.packed < r.n_days }}" title="Giorni in cui c'è già · unità in valigia">
+          {{ r.covered }}/{{ r.n_days }} giorni · {{ r.packed }} in valigia
+        </small>
+      </label>
+      {% endfor %}
+    </div>
+    <div class="calendar-everyday-actions">
+      <button type="submit" name="azione" value="metti" class="btn btn-brass btn-sm"><i data-lucide="calendar-check" class="icon"></i> Metti in tutti i giorni</button>
+      <button type="submit" name="azione" value="togli" class="btn btn-ghost btn-sm">Togli dai giorni</button>
+    </div>
+  </form>
+</details>
 {% endif %}
 
 <div class="calendar-days">
