@@ -41,13 +41,18 @@
   {{ photo_slot(p ~ '-foto', p ~ '-foto_url', row.foto_url or '', small=true,
                 current_src=(v.photo_src() if v and v.has_photo else ''),
                 remove_name=(p ~ '-togli_foto' if v else ''), removed=row.togli_foto) }}
+  {# Le etichette si vedono solo sulla prima riga della lista (style.css,
+     .variant-field-name): dicono cosa sono i numeri senza ripeterlo. #}
   <div class="new-variant-fields">
-    <input type="text" name="{{ p }}-descrizione" form="item-edit-form" value="{{ row.descrizione }}"
-           maxlength="200" placeholder="Es. Camicia bianca elegante" aria-label="Nome del modello" data-variant-description autocomplete="off">
-    <input type="text" name="{{ p }}-peso" form="item-edit-form" value="{{ row.peso_testo }}"
-           inputmode="decimal" placeholder="Peso (g)" aria-label="Peso in grammi" autocomplete="off">
-    <input type="number" name="{{ p }}-posseduti" form="item-edit-form" value="{{ row.posseduti_testo or '1' }}"
-           min="0" max="999" inputmode="numeric" aria-label="Quanti ne possiedi" title="Quanti ne possiedi">
+    <label class="variant-field"><span class="variant-field-name">Modello</span>
+      <input type="text" name="{{ p }}-descrizione" form="item-edit-form" value="{{ row.descrizione }}"
+             maxlength="200" placeholder="Es. Camicia bianca" aria-label="Nome del modello" data-variant-description autocomplete="off"></label>
+    <label class="variant-field"><span class="variant-field-name">Peso (g)</span>
+      <input type="text" name="{{ p }}-peso" form="item-edit-form" value="{{ row.peso_testo }}"
+             inputmode="decimal" placeholder="—" aria-label="Peso in grammi" autocomplete="off"></label>
+    <label class="variant-field"><span class="variant-field-name">Ne hai</span>
+      <input type="number" name="{{ p }}-posseduti" form="item-edit-form" value="{{ row.posseduti_testo or '1' }}"
+             min="0" max="999" inputmode="numeric" aria-label="Quanti ne possiedi"></label>
   </div>
   {% if v %}<input type="hidden" name="{{ p }}-elimina" value="{{ '1' if row.elimina }}" form="item-edit-form" data-variant-delete>{% endif %}
   <button type="button" class="btn btn-ghost btn-sm" data-remove-variant-row title="Togli questo modello" aria-label="Togli questo modello">
@@ -55,7 +60,7 @@
   </button>
   {% if v %}
   <p class="variant-removed-note">
-    Verrà eliminato premendo "Salva oggetto"; le sue quantità nei viaggi ancora aperti andranno perse (i viaggi conclusi restano com'erano).
+    Verrà eliminato premendo "Salva"; le sue quantità nei viaggi ancora aperti andranno perse (i viaggi conclusi restano com'erano).
     <button type="button" class="btn btn-ghost btn-sm" data-undo-remove-variant>Annulla</button>
   </p>
   {% endif %}

@@ -9,6 +9,7 @@ versione: prima un utente modificava e l'altro si ritrovava la stessa
 modifica).
 """
 
+import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -3096,17 +3097,19 @@ def test_item_page_two_column_layout_only_for_existing_item(app):
         db.session.commit()
         item_id = item.id
 
+    # Dalla v3.32.0 una sola colonna: l'editor (catalog/_item_editor.html)
+    # e sotto il riquadro "Altro" (archivia, elimina, storico).
     existing = client.get(f"/catalogo/oggetti/{item_id}").data.decode("utf-8")
-    assert 'class="item-page-layout"' in existing
-    assert "Zona pericolosa" in existing
+    assert "data-item-editor" in existing
+    assert 'class="card item-page-more"' in existing
     assert "Automazione quantità" not in existing
 
-    # Dalla v3.28.0 anche "Nuovo oggetto" ha le due colonne, con foto e
-    # modelli già pronti; niente zona pericolosa né storico, ovviamente.
+    # "Nuovo oggetto": stesso editor con foto e modelli già pronti;
+    # niente "Altro" né storico, ovviamente.
     new = client.get("/catalogo/oggetti/nuovo").data.decode("utf-8")
-    assert 'class="item-page-layout"' in new
+    assert "data-item-editor" in new
     assert "data-new-variant-list" in new and "data-photo-slot" in new
-    assert "Zona pericolosa" not in new and "Storico nei viaggi" not in new
+    assert "item-page-more" not in new and "Storico nei viaggi" not in new
 
 
 def test_legacy_edit_url_redirects_to_unified_item_page(app):
@@ -3167,11 +3170,16 @@ def test_item_page_save_buttons_duplicated_at_top_and_name_field_not_autofillabl
 
     html = client.get(f"/catalogo/oggetti/{item_id}").data.decode("utf-8")
 
-    # (1) pulsanti duplicati in alto, collegati allo stesso modulo.
-    assert html.count('type="submit" form="item-edit-form"') == 2  # Salva oggetto + Salva e vai al successivo, in alto
-    assert html.count(">Salva oggetto<") == 1  # il pulsante in fondo è un <input type="submit"> di WTForms
-    assert html.count('value="Salva oggetto"') == 1
-    assert html.count(">Annulla<") == 2  # uno in alto, uno in fondo
+    # (1) il "Salva" si raggiunge senza scorrere fino in fondo: dalla
+    # v3.32.0 una sola barra (Salva, Salva e successivo, Annulla) che
+    # resta attaccata al fondo dello schermo (.item-save-bar, sticky),
+    # al posto delle due file di pulsanti uguali in alto e in fondo.
+    bar = html.split('class="item-save-bar"')[1].split("</div>")[0]
+    assert bar.count('type="submit" form="item-edit-form"') == 2  # Salva + Salva e successivo
+    assert ">Annulla<" in bar
+    assert html.count('type="submit" form="item-edit-form"') == 2
+    css = open("app/static/css/style.css", encoding="utf-8").read()
+    assert ".item-save-bar {\n  position: sticky;\n  bottom: 0;" in css
 
     # (2) niente id="name" NÉ name="name" (il secondo è il segnale più
     # forte per l'euristica "questo è il nome di una persona" — Safari
@@ -3389,10 +3397,10 @@ def test_history_table_uses_dd_mm_yyyy_stacked_and_left_aligned_quantity(app):
         sync_trip_items(trip, admin)
 
     html = client.get(f"/catalogo/oggetti/{item_id}").data.decode("utf-8")
-    assert "text-align:right" not in html.split("Storico nei viaggi")[1].split("</table>")[0]
-    history_section = html.split("Storico nei viaggi")[1]
-    assert " — " not in history_section.split("</table>")[0]
-    assert "<br>" in history_section
+    history_section = html.split("Storico nei viaggi")[1].split("</ul>")[0]
+    assert "text-align:right" not in history_section
+    assert " — " not in history_section
+    assert re.search(r"\d\d/\d\d/\d{4}<br>\d\d/\d\d/\d{4}", history_section)
 
 
 def test_worn_quantity_stepper_uses_user_icon(app):

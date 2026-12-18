@@ -1,28 +1,56 @@
 {% extends "base.html" %}
-{% from "_macros.html" import item_icon_or_emoji %}
-
-{% from "catalog/_item_page_macros.html" import photo_slot, variant_row %}
-{% block title %}{{ 'Modifica "%s"' % item.name if item else 'Nuovo oggetto' }} — {{ app_name }}{% endblock %}
+{% from "catalog/_item_editor.html" import item_editor with context %}
+{% block title %}{{ item.name if item else 'Nuovo oggetto' }} — {{ app_name }}{% endblock %}
 {% block content %}
 
-<div class="page-header">
-  <div>
-    <h1>{{ 'Modifica "%s"' % item.name if item else 'Nuovo oggetto' }}</h1>
-    <p>
-      {% if item %}
-      <span class="color-dot" style="background:{{ item.category.color }};"></span>
-      {{ item.category.name }}
-      {% if item.archived %}<span class="status-pill status-pill--grigio" style="margin-left:8px;">Archiviato</span>{% endif %}
-      {% elif source %}
-      Copia di "{{ source.name }}": ci sono già tutte le sue informazioni tranne le foto. Cambia quello che serve e salva.
-      {% else %}
-      Definisci come questo oggetto si comporta in tutti i tuoi viaggi.
-      {% endif %}
-    </p>
+{#
+  Pagina di un oggetto del catalogo (v3.32.0): l'editor unico
+  (catalog/_item_editor.html, lo stesso del pannello (i) nel viaggio),
+  una barra "Salva" sempre in vista in fondo allo schermo, e sotto un
+  solo riquadro "Altro" con le azioni rare. Prima: due file di pulsanti
+  di salvataggio, spiegazioni lunghe a ogni campo, e "Zona pericolosa"
+  e "Storico" in schede separate.
+#}
+<div class="item-page">
+  <div class="item-page-head">
+    <a href="{{ return_to }}" class="btn btn-ghost btn-sm" aria-label="{{ 'Torna al viaggio' if from_trip else 'Torna al catalogo' }}">
+      <i data-lucide="arrow-left" class="icon"></i> {{ 'Viaggio' if from_trip else 'Catalogo' }}
+    </a>
+    <div class="item-page-title">
+      <h1>{{ item.name if item else 'Nuovo oggetto' }}</h1>
+      <p class="text-sm text-muted">
+        {% if item %}
+        <span class="color-dot" style="background:{{ item.category.color }};"></span> {{ item.category.name }}
+        {% if item.archived %}<span class="status-pill status-pill--grigio" style="margin-left:6px;">Archiviato</span>{% endif %}
+        {% elif source %}
+        Copia di "{{ source.name }}", senza le foto: niente è salvato finché non premi Salva.
+        {% endif %}
+      </p>
+    </div>
   </div>
-  <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
-    <div class="flex gap-sm" style="flex-wrap:wrap; justify-content:flex-end;">
-      {% if item %}
+
+  <form method="post" novalidate id="item-edit-form" autocomplete="off" enctype="multipart/form-data" class="card item-page-card">
+    {% if source %}<input type="hidden" name="duplica" value="{{ source.id }}">{% endif %}
+    {{ form.hidden_tag() }}
+    {% for key, value in nav_kwargs.items() %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+
+    {{ item_editor(form, item, variant_rows, next_variant_key, blank_variant_row) }}
+
+    <div class="item-save-bar">
+      <button type="submit" form="item-edit-form" class="btn btn-primary">Salva</button>
+      {% if item and next_item_id %}
+      <button type="submit" form="item-edit-form" name="save_and_next" value="1" class="btn btn-ghost" title="Salva e apri il successivo della categoria">
+        Salva e avanti <i data-lucide="chevron-right" class="icon"></i>
+      </button>
+      {% endif %}
+      <a href="{{ return_to }}" class="btn btn-ghost">Annulla</a>
+    </div>
+  </form>
+
+  {% if item %}
+  <section class="card item-page-more">
+    <h3 class="item-editor-section-title">Altro</h3>
+    <div class="item-page-actions">
       {% if prev_item_id %}
       <a href="{{ url_for('catalog.item_detail', item_id=prev_item_id, **nav_kwargs) }}" class="btn btn-ghost btn-sm" title="Oggetto precedente in questa categoria">
         <i data-lucide="chevron-left" class="icon"></i> Precedente
@@ -36,205 +64,49 @@
       <a href="{{ url_for('catalog.new_item', duplica=item.id, **nav_kwargs) }}" class="btn btn-ghost btn-sm" title="Nuovo oggetto con le stesse informazioni (senza foto)">
         <i data-lucide="copy" class="icon"></i> Duplica
       </a>
-      {% endif %}
-      <a href="{{ return_to }}" class="btn btn-ghost btn-sm">
-        <i data-lucide="{{ 'arrow-left' if from_trip else 'package' }}" class="icon"></i>
-        {{ 'Torna al viaggio' if from_trip else 'Torna al catalogo' }}
-      </a>
-    </div>
-    <!-- Stessi pulsanti di salvataggio del fondo pagina (stesso modulo
-         a cui appartiene il form, referenziato da fuori tramite
-         l'attributo HTML "form" sui pulsanti qui sotto): un modulo
-         lungo altrimenti costringerebbe a scorrere fino in fondo solo
-         per salvare (richiesta esplicita). -->
-    <div class="flex gap-sm" style="flex-wrap:wrap; justify-content:flex-end;">
-      <button type="submit" form="item-edit-form" class="btn btn-primary btn-sm">Salva oggetto</button>
-      {% if item and next_item_id %}
-      <button type="submit" form="item-edit-form" name="save_and_next" value="1" class="btn btn-ghost btn-sm">
-        Salva e vai al successivo <i data-lucide="chevron-right" class="icon"></i>
-      </button>
-      {% endif %}
-      <a href="{{ return_to }}" class="btn btn-ghost btn-sm">Annulla</a>
-    </div>
-  </div>
-</div>
-
-<div class="item-page-layout">
-  <div class="card" style="max-width:560px;">
-    <div style="margin-bottom:20px;">
-      {{ photo_slot('photo_file', 'photo_url', request.form.get('photo_url', '') if request.method == 'POST' else '',
-                    current_src=(item.photo_src() if item and item.has_photo else ''),
-                    remove_name=('togli_foto' if item else ''), placeholder_icon=(item.icon if item else ''),
-                    removed=(request.method == 'POST' and request.form.get('togli_foto') == '1')) }}
-    </div>
-    <form method="post" novalidate id="item-edit-form" autocomplete="off" enctype="multipart/form-data">
-      {% if source %}<input type="hidden" name="duplica" value="{{ source.id }}">{% endif %}
-      {{ form.hidden_tag() }}
-      {% for key, value in nav_kwargs.items() %}
-      <input type="hidden" name="{{ key }}" value="{{ value }}">
-      {% endfor %}
-      <div class="form-grid">
-        <div class="form-row">
-          {{ form.name.label }}
-          {{ form.name(autofocus=true, placeholder="Es. Passaporto", autocomplete="off", autocorrect="off", autocapitalize="off", spellcheck="false") }}
-          {% for e in form.name.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
-        </div>
-
-        <div class="form-row">
-          {{ form.icon.label }}
-          {{ form.icon(placeholder="Es. shirt", autocomplete="off") }}
-          <p class="hint">
-            Usata al posto della foto quando non ne carichi una. Nome icona da
-            <a href="https://lucide.dev/icons" target="_blank" rel="noopener">lucide.dev</a>
-            (incluse quelle "Lab") oppure un'emoji digitata dalla tastiera.
-          </p>
-        </div>
-
-        <div class="form-row">
-          {{ form.category_id.label }}
-          {{ form.category_id(autocomplete="off") }}
-        </div>
-
-        <div class="form-row">
-          {{ form.quantity_rule.label }}
-          {{ form.quantity_rule(id="quantity_rule", autocomplete="off") }}
-          <p class="hint">Determina come viene proposta la quantità quando l'oggetto compare in un nuovo viaggio. Puoi comunque modificarla a mano in ogni momento dalla dashboard.</p>
-        </div>
-
-        <div class="form-row rule-field" data-rule="fixed">
-          {{ form.fixed_qty.label }}
-          {{ form.fixed_qty(autocomplete="off") }}
-          <p class="hint">Es. iPhone, patente: sempre lo stesso numero.</p>
-        </div>
-
-        <div class="form-row rule-field" data-rule="per_day">
-          {{ form.per_day_extra.label }}
-          {{ form.per_day_extra(autocomplete="off") }}
-          <p class="hint">Es. calzini/mutande: giorni di viaggio + questo numero di scorta.</p>
-        </div>
-
-        <div class="form-row">
-          {{ form.default_luggage_type.label }}
-          {{ form.default_luggage_type(autocomplete="off") }}
-          <p class="hint">Facoltativo, per qualunque regola: se impostata, riceverai un avviso quando questo oggetto finisce da un'altra parte — un'altra valigia, oppure "Indossa" se invece lo metti in valigia (non sceglie né pre-compila nulla al posto tuo).</p>
-        </div>
-
-        <div class="two-col">
-          <div class="form-row">
-            {{ form.weight_grams.label }}
-            {{ form.weight_grams(placeholder="Es. 350,5", autocomplete="off") }}
-            <p class="hint">Peso di UNA unità, in grammi. Virgola per i decimali, punto per le migliaia (es. 1.250,5). Vale solo se l'oggetto NON ha modelli (vedi la sezione Modelli).</p>
-            {% for e in form.weight_grams.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
-          </div>
-        </div>
-
-        <div class="form-row" style="margin-top:-4px;">
-          <p class="hint">Se questo oggetto esiste in più varianti diverse tra loro (es. camicie di taglio diverso), scrivile nella sezione "Modelli" di questa pagina, ciascuna col proprio peso e la propria foto: il peso di ciascun modello prende il posto di quello qui sopra.</p>
-        </div>
-
-        <div class="form-row">
-          {{ form.notes.label }}
-          {{ form.notes(rows=3, placeholder="Note generali, valide per tutti i viaggi…", autocomplete="off") }}
-        </div>
-      </div>
-
-      <div class="flex gap-sm" style="margin-top:20px; flex-wrap:wrap;">
-        {{ form.submit(class_="btn btn-primary") }}
-        {% if item and next_item_id %}
-        <button type="submit" name="save_and_next" value="1" class="btn btn-ghost">
-          Salva e vai al successivo <i data-lucide="chevron-right" class="icon"></i>
+      <form method="post" action="{{ url_for('catalog.toggle_archive_item', item_id=item.id) }}"
+            {% if upcoming_trip_count and not item.archived %}onsubmit="return confirm({{ ('Archiviandolo verrà tolto da ' ~ upcoming_trip_count ~ (' viaggio' if upcoming_trip_count == 1 else ' viaggi') ~ ' in programma, insieme alle quantità già inserite lì. I viaggi già fatti non cambiano. Continuare?') | tojson | forceescape }});"{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="ritorno" value="{{ url_for('catalog.item_detail', item_id=item.id, **nav_kwargs) }}">
+        <button type="submit" class="btn btn-ghost btn-sm">
+          <i data-lucide="{{ 'rotate-ccw' if item.archived else 'archive' }}" class="icon"></i>
+          {{ 'Ripristina' if item.archived else 'Archivia' }}
         </button>
-        {% endif %}
-        <a href="{{ return_to }}" class="btn btn-ghost">Annulla</a>
-      </div>
-    </form>
-  </div>
-
-  <div class="item-page-details">
-    <div class="card" id="modelli">
-      <div class="flex-between" style="margin-bottom:10px; gap:12px; flex-wrap:wrap;">
-        <h3 style="font-size:15px;">Modelli</h3>
-        <span class="text-sm text-muted">Facoltativo</span>
-      </div>
-      <p class="text-sm text-muted" style="margin-bottom:14px;">
-        Per oggetti con varianti diverse (es. camicie, pantaloni): nei viaggi ti chiederà quanti ne porti di
-        ciascun modello, col suo peso. Tutto si salva insieme all'oggetto, con "Salva oggetto".
-      </p>
-      <div class="new-variant-head" aria-hidden="true"><span></span><span>Modello</span><span>Peso (g)</span><span>Quanti</span><span></span></div>
-      <div data-new-variant-list data-next-key="{{ next_variant_key }}">
-        {% for row in variant_rows %}{{ variant_row(row) }}{% endfor %}
-      </div>
-      <template data-new-variant-template>{{ variant_row(blank_variant_row) }}</template>
-      <button type="button" class="btn btn-ghost btn-sm" data-add-variant-row style="margin-top:10px;">
-        <i data-lucide="plus" class="icon"></i> Aggiungi un modello
-      </button>
+      </form>
+      <form method="post" action="{{ url_for('catalog.delete_item', item_id=item.id) }}"
+            onsubmit="return confirm('Eliminare definitivamente questo oggetto dal catalogo?{{ ' Verrà tolto dai viaggi ancora aperti; nei viaggi già conclusi resta com\\\'era.' if item.trip_items else '' }} L\'azione non è reversibile.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost btn-sm item-page-delete" {{ 'disabled' if item.trip_items and not item.archived }}
+                {% if item.trip_items and not item.archived %}title="Per eliminarlo va prima archiviato"{% endif %}>
+          <i data-lucide="trash-2" class="icon"></i> Elimina
+        </button>
+      </form>
     </div>
-
-    {% if item %}
-    <div class="card mt-lg">
-      <h3 style="font-size:15px; margin-bottom:14px;">Zona pericolosa</h3>
-      <p class="text-sm text-muted" style="margin-bottom:14px;">
-        {% if item.trip_items and not item.archived %}
-        Archiviandolo non comparirà più nei nuovi viaggi{% if upcoming_trip_count == 1 %} e verrà tolto
-        dal viaggio in programma che lo contiene{% elif upcoming_trip_count %} e verrà tolto dai
-        {{ upcoming_trip_count }} viaggi in programma che lo contengono{% endif %}. Nei viaggi già fatti e in
-        quello in corso resta com'è. Per eliminarlo definitivamente va prima archiviato.
-        {% elif item.trip_items %}
-        Archiviato: resta nei viaggi già fatti in cui compare. Eliminandolo definitivamente sparisce anche
-        dai viaggi non ancora conclusi; in quelli conclusi resta com'era.
-        {% else %}
-        Questo oggetto non è collegato a nessun viaggio: puoi eliminarlo definitivamente.
-        {% endif %}
-      </p>
-      <div class="flex gap-sm" style="flex-wrap:wrap;">
-        <form method="post" action="{{ url_for('catalog.toggle_archive_item', item_id=item.id) }}"
-              {% if upcoming_trip_count and not item.archived %}onsubmit="return confirm({{ ('Archiviandolo verrà tolto da ' ~ upcoming_trip_count ~ (' viaggio' if upcoming_trip_count == 1 else ' viaggi') ~ ' in programma, insieme alle quantità già inserite lì. I viaggi già fatti non cambiano. Continuare?') | tojson | forceescape }});"{% endif %}>
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="ritorno" value="{{ url_for('catalog.item_detail', item_id=item.id, **nav_kwargs) }}">
-          <button type="submit" class="btn btn-ghost btn-sm">
-            <i data-lucide="{{ 'rotate-ccw' if item.archived else 'archive' }}" class="icon"></i>
-            {{ 'Ripristina nel catalogo' if item.archived else 'Archivia oggetto' }}
-          </button>
-        </form>
-        <form method="post" action="{{ url_for('catalog.delete_item', item_id=item.id) }}"
-              onsubmit="return confirm('Eliminare definitivamente questo oggetto dal catalogo?{{ ' Verrà tolto dai viaggi ancora aperti; nei viaggi già conclusi resta com\\\'era.' if item.trip_items else '' }} L\'azione non è reversibile.');">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-danger btn-sm" {{ 'disabled' if item.trip_items and not item.archived }}>
-            <i data-lucide="trash-2" class="icon"></i> Elimina definitivamente
-          </button>
-        </form>
-      </div>
-    </div>
-
-
-    <div class="card mt-lg" style="padding:0;">
-      <div style="padding:18px 22px 0;"><h3 style="font-size:15px;">Storico nei viaggi</h3></div>
-      {% if history %}
-      <table class="simple-table responsive-stack" style="margin-top:8px;">
-        <thead>
-          <tr><th>Viaggio</th><th>Periodo</th><th>Stato</th><th>Quantità</th></tr>
-        </thead>
-        <tbody>
-          {% for h in history %}
-          <tr>
-            <td>{{ h.trip.destination }}</td>
-            <td class="text-muted" data-label="Periodo">{{ h.trip.start_date.strftime('%d/%m/%Y') }}<br>{{ h.trip.end_date.strftime('%d/%m/%Y') }}</td>
-            <td data-label="Stato">
-              <span class="status-pill status-pill--{{ h.status | status_color }}">
-                {{ h.status_label }}
-              </span>
-            </td>
-            <td data-label="Quantità">{{ h.total_qty }}</td>
-          </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+    <p class="hint">
+      {% if item.trip_items and not item.archived %}
+      Archiviato non compare più nei nuovi viaggi{% if upcoming_trip_count == 1 %} e lascia il viaggio in programma che lo contiene{% elif upcoming_trip_count %} e lascia i {{ upcoming_trip_count }} viaggi in programma che lo contengono{% endif %}; i viaggi fatti e quello in corso non cambiano. Per eliminarlo va prima archiviato.
+      {% elif item.trip_items %}
+      Archiviato: resta nei viaggi già fatti. Eliminandolo sparisce anche dai viaggi non conclusi.
       {% else %}
-      <div class="empty-state"><p>Non ancora usato in nessun viaggio.</p></div>
+      Non è in nessun viaggio: puoi eliminarlo.
       {% endif %}
-    </div>
+    </p>
+
+    {% if history %}
+    <h3 class="item-editor-section-title" style="margin-top:14px;">Storico nei viaggi</h3>
+    <ul class="item-history">
+      {% for h in history %}
+      <li>
+        <span class="item-history-trip">{{ h.trip.destination }}</span>
+        <span class="item-history-dates text-muted">{{ h.trip.start_date.strftime('%d/%m/%Y') }}<br>{{ h.trip.end_date.strftime('%d/%m/%Y') }}</span>
+        <span class="status-pill status-pill--{{ h.status | status_color }}">{{ h.status_label }}</span>
+        <span class="item-history-qty">{{ h.total_qty }}</span>
+      </li>
+      {% endfor %}
+    </ul>
     {% endif %}
-  </div>
+  </section>
+  {% endif %}
 </div>
 
 {% include "catalog/_photo_picker.html" %}
@@ -243,15 +115,4 @@
 {% block extra_scripts %}
 <script src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ app_version }}"></script>
 <script src="{{ url_for('static', filename='js/item_page.js') }}?v={{ app_version }}"></script>
-<script>
-  // Mostra solo il campo pertinente alla regola di quantità selezionata.
-  function syncRuleFields() {
-    const rule = document.getElementById("quantity_rule").value;
-    document.querySelectorAll(".rule-field").forEach((el) => {
-      el.style.display = el.dataset.rule === rule ? "flex" : "none";
-    });
-  }
-  document.getElementById("quantity_rule").addEventListener("change", syncRuleFields);
-  document.addEventListener("DOMContentLoaded", syncRuleFields);
-</script>
 {% endblock %}

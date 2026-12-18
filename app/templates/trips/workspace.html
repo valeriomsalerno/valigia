@@ -404,8 +404,12 @@
   </div>
 </div>
 
+{# Per l'editor dell'oggetto nel pannello (i): la finestra "Cerca una
+   foto online" e il suo script (v3.32.0). #}
+{% include "catalog/_photo_picker.html" %}
 {% endblock %}
 
 {% block extra_scripts %}
 <script src="{{ url_for('static', filename='js/dashboard.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', filename='js/item_page.js') }}?v={{ app_version }}"></script>
 {% endblock %}

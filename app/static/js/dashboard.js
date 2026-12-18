@@ -316,10 +316,6 @@ function initWornStepper() {
   });
 }
 
-/** Sul telefono le righe "Non necessario" mostrano solo il nome (vedi
-    .row-expand-btn in style.css). "Imposta" apre i contatori di quella
-    riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
-    a zero, i pulsanti sparirebbero sotto il dito. */
 /** Simboli delle valigie per le righe del viaggio (vedi
     data-luggage-symbols in workspace.html): ogni utente sceglie il suo
     per tipologia, quindi non possono essere già nel foglio dei disegni.
@@ -381,6 +377,10 @@ function initWarningExplain() {
   });
 }
 
+/** Sul telefono le righe "Non necessario" mostrano solo il nome (vedi
+    .row-expand-btn in style.css). "Imposta" apre i contatori di quella
+    riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
+    a zero, i pulsanti sparirebbero sotto il dito. */
 function initRowExpand() {
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-row-expand]");
@@ -452,48 +452,48 @@ function initDetailPanel() {
 
     fetch(`/viaggi/${tripId}/dettaglio/${tripItemId}`)
       .then((res) => (res.ok ? res.text() : Promise.reject()))
-      .then((html) => {
-        inner.innerHTML = html;
-        if (window.lucide) window.lucide.createIcons();
-      })
+      .then(fillPanel)
       .catch(() => {
         inner.innerHTML = '<p class="text-muted">Non è stato possibile caricare i dettagli. Riprova.</p>';
       });
   });
 
-  inner.addEventListener("click", (e) => {
-    const saveBtn = e.target.closest("[data-save-note]");
-    if (!saveBtn) return;
-    const tripItemId = saveBtn.dataset.tripItemId;
-    const textarea = inner.querySelector("[data-note-field]");
-    const feedback = inner.querySelector("[data-note-feedback]");
+  function fillPanel(html) {
+    inner.innerHTML = html;
+    if (window.lucide) window.lucide.createIcons();
+    if (window.initItemEditor) window.initItemEditor(inner);
+  }
 
-    apiFetch("/api/nota", {
-      method: "POST",
-      body: JSON.stringify({ trip_item_id: Number(tripItemId), note: textarea.value }),
-    }).then((payload) => {
-      if (feedback) {
-        feedback.textContent = payload.ok ? "Nota salvata." : "Errore nel salvataggio.";
-        setTimeout(() => (feedback.textContent = ""), 2500);
-      }
-    });
-  });
-
-  inner.addEventListener("change", (e) => {
-    const select = e.target.closest("[data-reassign-buyer]");
-    if (!select) return;
-    apiFetch("/api/assegna-acquisto", {
-      method: "POST",
-      body: JSON.stringify({
-        trip_item_id: Number(select.dataset.reassignBuyer),
-        assigned_buyer_id: select.value || null,
-      }),
-    }).then((payload) => {
-      if (!payload.ok) {
-        showToast(payload.error || "Riassegnazione non riuscita: riprova.");
+  // "Salva" del pannello (v3.32.0): nota del viaggio, chi compra e tutto
+  // l'oggetto (campi, modelli, foto) in una sola richiesta. Il token di
+  // sicurezza viaggia nell'intestazione (apiFetch), non nel modulo: se
+  // la pagina è aperta da tanto quello del modulo è scaduto, e il
+  // rinnovo automatico di apiFetch aggiorna solo l'intestazione.
+  inner.addEventListener("submit", (e) => {
+    const form = e.target.closest("[data-panel-item-form]");
+    if (!form) return;
+    e.preventDefault();
+    const button = form.querySelector("[data-panel-save]");
+    if (button) { button.disabled = true; button.textContent = "Salvataggio…"; }
+    const data = new FormData(form);
+    data.delete("csrf_token");
+    apiFetch(form.action, { method: "POST", body: data }).then((payload) => {
+      if (payload && payload.ok) {
+        // La riga può cambiare in tutto (nome, foto, categoria, modelli
+        // al posto delle quantità): si ricarica la lista, che torna nello
+        // stesso punto (initWorkspaceScrollRestore) e mostra "salvato".
+        closePanel();
+        window.location.reload();
         return;
       }
-      refreshShoppingPanel();
+      if (payload && payload.html) {
+        fillPanel(payload.html);
+        inner.querySelector(".form-errors")?.scrollIntoView({ block: "center" });
+      } else if (button) {
+        button.disabled = false;
+        button.textContent = "Salva";
+      }
+      showToast((payload && payload.error) || "Salvataggio non riuscito: riprova.");
     });
   });
 }

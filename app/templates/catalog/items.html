@@ -74,7 +74,7 @@
     <i data-lucide="{{ group.category.icon }}" class="icon"></i> {{ group.category.name }}
   </div>
   <div class="table-scroll" data-column-style="{{ current_user.catalog_column_style }}">
-  <table class="simple-table catalog-items-table responsive-stack" data-resizable-table="catalog-items" data-resize-start-index="1">
+  <table class="simple-table catalog-items-table responsive-stack compact-rows" data-resizable-table="catalog-items" data-resize-start-index="1">
     {% set saved_widths = current_user.get_column_widths('catalog-items') %}
     <thead>
       <tr>
@@ -103,8 +103,8 @@
     <tbody data-reorderable-catalog data-category-id="{{ group.category.id }}">
       {% for item in group.catalog_items %}
       <tr data-item-id="{{ item.id }}" id="item-{{ item.id }}">
-        <td class="drag-handle-cell"><span class="drag-handle" title="Trascina per riordinare" aria-hidden="true"><i data-lucide="grip-vertical" class="icon"></i></span></td>
-        <td>
+        <td class="drag-handle-cell cell-grip"><span class="drag-handle" title="Trascina per riordinare" aria-hidden="true"><i data-lucide="grip-vertical" class="icon"></i></span></td>
+        <td class="cell-name">
           {% if item.has_photo %}
           <div class="item-photo-thumb" style="margin-right:8px;">
             <img src="{{ item.photo_src() }}" data-full-src="{{ item.photo_src(False) }}" alt="Foto di {{ item.name }}" loading="lazy" data-photo-zoom-trigger>
@@ -121,7 +121,7 @@
           <i data-lucide="layers" class="icon" style="width:13px;height:13px; color:var(--brass-600); vertical-align:middle;" title="{{ item.variants | length }} modelli definiti"></i>
           {% endif %}
         </td>
-        <td class="text-muted" data-label="Regola quantità">
+        <td class="text-muted cell-rule" data-label="Regola quantità">
           <span class="col-icon" title="{% if item.quantity_rule == 'fixed' %}Fissa ({{ item.fixed_qty }}){% elif item.quantity_rule == 'per_day' %}Per giorno (+{{ item.per_day_extra }}){% else %}Manuale{% endif %}">
             <i data-lucide="{{ current_user.quantity_rule_icon(item.quantity_rule) }}" class="icon"></i>
           </span>
@@ -131,14 +131,14 @@
             {% else %}Manuale{% endif %}
           </span>
         </td>
-        <td class="text-muted" data-label="Posizione predefinita">
+        <td class="text-muted cell-lug{{ ' is-empty' if not item.default_luggage_type }}" data-label="Posizione predefinita">
           {% if item.default_luggage_type %}
           <span class="col-icon" title="{{ item.default_luggage_type_label }}"><i data-lucide="{{ current_user.luggage_type_icon(item.default_luggage_type) }}" class="icon"></i></span>
           <span class="col-text">{{ item.default_luggage_type_label }}</span>
           {% else %}—{% endif %}
         </td>
-        <td class="text-muted" data-label="Peso">{{ item.weight_grams | numero_it }}{{ ' g' if item.weight_grams }}</td>
-        <td style="text-align:right; white-space:nowrap;">
+        <td class="text-muted cell-weight{{ ' is-empty' if not item.weight_grams }}" data-label="Peso">{{ item.weight_grams | numero_it }}{{ ' g' if item.weight_grams }}</td>
+        <td class="cell-act" style="text-align:right; white-space:nowrap;">
           <a href="{{ url_for('catalog.item_detail', item_id=item.id) }}" class="btn btn-ghost btn-sm"><i data-lucide="pencil" class="icon"></i></a>
           <form method="post" action="{{ url_for('catalog.toggle_archive_item', item_id=item.id) }}" style="display:inline;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

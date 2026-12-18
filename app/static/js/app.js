@@ -27,11 +27,13 @@ window.CSRF_TOKEN = document.querySelector('meta[name="csrf-token"]')?.content |
 window.apiFetch = function apiFetch(url, options = {}) {
   const send = (isRetry) => {
     const opts = Object.assign({}, options);
+    // Un modulo con file (FormData): il Content-Type lo mette il browser,
+    // con il separatore delle parti; scritto qui a mano lo romperebbe.
+    const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
     opts.headers = Object.assign(
-      {
-        "Content-Type": "application/json",
-        "X-CSRFToken": window.CSRF_TOKEN,
-      },
+      isForm
+        ? { Accept: "application/json", "X-CSRFToken": window.CSRF_TOKEN }
+        : { "Content-Type": "application/json", Accept: "application/json", "X-CSRFToken": window.CSRF_TOKEN },
       options.headers || {}
     );
     return fetch(url, opts)

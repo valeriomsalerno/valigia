@@ -117,7 +117,7 @@ class ItemForm(FlaskForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.default_luggage_type.choices = [("", "— Nessuna (solo manuale) —")] + LuggageType.POSITION_CHOICES
+        self.default_luggage_type.choices = [("", "Nessuna")] + LuggageType.POSITION_CHOICES
 
 
 class TripForm(FlaskForm):

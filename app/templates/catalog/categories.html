@@ -10,7 +10,7 @@
 </div>
 
 {% if categories %}
-<div class="toolbar">
+<div class="toolbar toolbar--columns-only">
   <button type="button" class="btn btn-ghost btn-sm" data-column-edit-toggle title="Regola a mano la larghezza delle colonne">
     <i data-lucide="columns-3" class="icon"></i> Modifica tabella
   </button>
@@ -20,7 +20,7 @@
 <div class="card" style="padding:0 8px 0 0; margin-bottom:22px;">
   {% if categories %}
   {% set saved_widths = current_user.get_column_widths('categories-list') %}
-  <table class="simple-table responsive-stack" style="table-layout:fixed;" data-resizable-table="categories-list" data-resize-start-index="1">
+  <table class="simple-table categories-table responsive-stack compact-rows" style="table-layout:fixed;" data-resizable-table="categories-list" data-resize-start-index="1">
     <thead><tr>
       <th style="width:30px;"></th>
       <th style="width:{{ saved_widths[0] if saved_widths else 10 }}%;">Colore<span class="col-resize-handle" data-col-index="1"></span></th>
@@ -33,29 +33,29 @@
     <tbody data-reorderable-categories>
       {% for c in categories %}
       <tr data-category-id="{{ c.id }}">
-        <td class="drag-handle-cell"><span class="drag-handle" title="Trascina per riordinare" aria-hidden="true"><i data-lucide="grip-vertical" class="icon"></i></span></td>
-        <td style="width:56px;" data-label="Colore">
+        <td class="drag-handle-cell cell-grip"><span class="drag-handle" title="Trascina per riordinare" aria-hidden="true"><i data-lucide="grip-vertical" class="icon"></i></span></td>
+        <td class="cell-color" style="width:56px;" data-label="Colore">
           <form method="post" action="{{ url_for('catalog.edit_category', category_id=c.id) }}" id="cat-form-{{ c.id }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="color" name="color" value="{{ c.color }}" form="cat-form-{{ c.id }}"
                    style="width:34px; height:28px; border:none; background:none; cursor:pointer;">
           </form>
         </td>
-        <td data-label="Nome">
+        <td class="cell-name" data-label="Nome">
           <input type="text" name="name" value="{{ c.name }}" form="cat-form-{{ c.id }}"
                  style="border:1px solid var(--line); border-radius:8px; padding:6px 8px; width:100%;">
         </td>
-        <td data-label="Icona">
+        <td class="cell-icon" data-label="Icona">
           <input type="text" name="icon" value="{{ c.icon }}" form="cat-form-{{ c.id }}"
                  style="border:1px solid var(--line); border-radius:8px; padding:6px 8px; width:100%; box-sizing:border-box;"
                  title="Nome icona Lucide (lucide.dev)">
         </td>
-        <td data-label="Oggetti">{{ c.items | length }}</td>
-        <td data-label="Vestiti" style="text-align:center;">
+        <td class="cell-count" data-label="Oggetti">{{ c.items | length }}</td>
+        <td class="cell-cloth" data-label="Vestiti" style="text-align:center;">
           <input type="checkbox" name="is_clothing" form="cat-form-{{ c.id }}" {{ 'checked' if c.is_clothing }}
                  title="Mostra di default nella sezione Calendario di un viaggio">
         </td>
-        <td style="text-align:right; white-space:nowrap;">
+        <td class="cell-act" style="text-align:right; white-space:nowrap;">
           <button type="submit" class="btn btn-ghost btn-sm" title="Salva" form="cat-form-{{ c.id }}">
             <i data-lucide="check" class="icon"></i>
           </button>

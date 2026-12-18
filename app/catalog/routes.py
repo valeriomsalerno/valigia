@@ -132,11 +132,7 @@ def delete_category(category_id):
 # Oggetti: elenco
 # ---------------------------------------------------------------------------
 def _populate_item_choices(form: ItemForm) -> None:
-    form.category_id.choices = [
-        (c.id, c.name)
-        for c in Category.query.filter_by(owner_id=current_user.id)
-        .order_by(Category.sort_order, Category.name).all()
-    ]
+    editor.populate_choices(form, current_user.id)
 
 
 def _catalog_url(item: Item | None = None) -> str:
@@ -245,10 +241,6 @@ def _siblings(item: Item) -> tuple[int | None, int | None]:
     return (ids[idx - 1] if idx > 0 else None), (ids[idx + 1] if idx < len(ids) - 1 else None)
 
 
-def _end_of_category(category_id: int) -> int:
-    return Item.query.filter_by(owner_id=current_user.id, category_id=category_id).count()
-
-
 def _item_page(item: Item | None):
     """
     Nuovo oggetto (item None) o oggetto esistente: stessa pagina, stesso
@@ -278,26 +270,8 @@ def _item_page(item: Item | None):
     prev_id, next_id = _siblings(item) if item else (None, None)
 
     if form.validate_on_submit() and not row_errors:
-        is_new = item is None
-        if is_new:
-            item = Item(owner_id=current_user.id, sort_order=_end_of_category(form.category_id.data))
-            editor.apply_item_fields(item, form)
-            db.session.add(item)
-            db.session.flush()
-        elif editor.apply_item_fields(item, form):
-            # Spostato in un'altra categoria (solo da qui, mai per
-            # trascinamento): va in fondo al suo nuovo ordine.
-            item.sort_order = _end_of_category(item.category_id)
-        alive = editor.apply_variant_rows(item, rows)
-        db.session.commit()
-
-        problems = editor.save_photos(
-            item, request.files.get("photo_file"), request.form.get("photo_url", ""),
-            request.form.get("togli_foto") == "1", alive,
-        )
-        if is_new:
-            for trip in Trip.query.filter_by(owner_id=current_user.id).all():
-                sync_trip_items(trip, current_user)
+        result = editor.save_item(item, form, rows, current_user, request.form, request.files)
+        item, is_new, problems = result.item, result.is_new, result.problems
 
         flash(f'Oggetto "{item.name}" {"aggiunto al catalogo" if is_new else "salvato"}.', "success")
         for problem in problems:
@@ -311,9 +285,6 @@ def _item_page(item: Item | None):
 
     for e in row_errors:
         flash(e, "error")
-    if item is None and not any(r.is_new for r in rows):
-        rows.append(editor.VariantRow(key="0"))
-    next_key = max([int(r.key) for r in rows if r.is_new] + [-1]) + 1
 
     history = []
     upcoming_trip_count = 0
@@ -326,7 +297,7 @@ def _item_page(item: Item | None):
 
     return render_template(
         "catalog/item_detail.html", form=form, item=item, source=source,
-        variant_rows=rows, next_variant_key=next_key, blank_variant_row=editor.VariantRow(key="__i__"),
+        **editor.editor_context(item, rows),
         prev_item_id=prev_id, next_item_id=next_id,
         from_trip=from_trip, return_to=_return_url(item, from_trip), nav_kwargs=nav,
         history=history, upcoming_trip_count=upcoming_trip_count,
