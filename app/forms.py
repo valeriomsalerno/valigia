@@ -120,22 +120,6 @@ class ItemForm(FlaskForm):
         self.default_luggage_type.choices = [("", "— Nessuna (solo manuale) —")] + LuggageType.POSITION_CHOICES
 
 
-class ItemVariantForm(FlaskForm):
-    """
-    Un "modello" specifico di un oggetto (es. per "Camicie": una camicia
-    bianca elegante, una casual azzurra, ognuna col proprio peso). Vedi
-    models.py::ItemVariant.
-    """
-    description = StringField("Modello", validators=[DataRequired(), Length(max=200)])
-    weight_grams = DecimalCommaFloatField(
-        "Peso (grammi)", validators=[Optional(), NumberRange(min=0, max=100000)]
-    )
-    owned_qty = IntegerField(
-        "Quanti ne possiedo", validators=[Optional(), NumberRange(min=0, max=999)], default=1
-    )
-    submit = SubmitField("Salva modello")
-
-
 class TripForm(FlaskForm):
     destination = StringField("Meta del viaggio", validators=[DataRequired(), Length(max=150)])
     start_date = DateField("Data di partenza", validators=[DataRequired()])

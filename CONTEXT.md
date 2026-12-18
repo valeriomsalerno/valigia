@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.28.1** (rilasciata 10 dicembre 2026). Changelog
+**Versione corrente: v3.29.0** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -217,11 +217,11 @@ garanzia — non farlo.
 (`pointerdown`/`pointermove`/`pointerup`), NON l'HTML5 Drag and Drop
 nativo: quest'ultimo funziona male o per niente su iOS/iPadOS Safari,
 mentre Pointer Events è supportato in modo uniforme da mouse, touch e
-penna. `Item.sort_order` è un campo di CATALOGO (non per-viaggio):
-riordinare in un viaggio riordina l'oggetto ovunque compaia raggruppato
-per categoria (catalogo incluso). L'endpoint `/api/riordina-oggetti`
-rifiuta un riordino che mischia categorie diverse (si può spostare un
-oggetto in un'altra categoria SOLO dal Catalogo, mai trascinando).
+penna. Due ordini (v3.29.0, vedi 4.67): `Item.sort_order` (catalogo,
+`/api/riordina-oggetti`, che lo porta subito anche nei viaggi aperti) e
+`TripItem.sort_order` (solo quel viaggio, `/api/riordina-oggetti-viaggio`).
+Entrambi rifiutano un riordino che mischia categorie diverse (si può
+spostare un oggetto in un'altra categoria SOLO dalla pagina oggetto).
 
 ### Lista della spesa: pattern "frammento" per l'aggiornamento live
 
@@ -634,6 +634,57 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.67. Pagina oggetto con un solo "Salva", foto versionate, ordine del catalogo nei viaggi (v3.29.0)
+
+Ritorno indietro: etichetta `stabile-3.28.1`. Schema v30 (colonna
+`photo_rev` su `items` e `item_variants`): la versione precedente la
+ignora, quindi gira anche sul database aggiornato.
+
+**Struttura del catalogo.** `catalog/routes.py` (da 937 a ~480 righe)
+contiene solo le viste. La logica della pagina oggetto è in
+`catalog/editor.py` (lettura delle righe "Modelli", campi, modelli,
+foto dopo il commit), il disco delle foto in `catalog/photos.py`
+(percorsi, controlli, salvataggio da file o da indirizzo, permessi,
+invio con miniatura). Nuove viste e nuovi moduli si appoggiano lì.
+
+**Un solo modulo.** `new_item` e `item_detail` chiamano `_item_page`:
+stesso template, stesso salvataggio. Campi: `modelli-<id>-…` per i
+modelli salvati (con `elimina` e `togli_foto`), `nuovi_modelli-<n>-…`
+per le righe nuove, `photo_file`/`photo_url`/`togli_foto` per l'oggetto.
+Un id di modello che non è dell'oggetto non trova niente; un modello
+assente dal modulo resta com'è. Eliminati: `add_variant`,
+`delete_variant`, le sei viste foto (carica, da internet, rimuovi per
+oggetto e modello), `ItemVariantForm` e `variant_form.html`.
+`edit_variant` (GET) e `edit_item` restano solo come redirect per i
+vecchi segnalibri. In `item_page.js` resta solo il modo "fill" della
+finestra foto.
+
+**Niente Referer.** Il bug segnalato ("devo tornare indietro per poter
+salvare, sembra ci siano milioni di redirect"): `edit_variant` tornava a
+`request.referrer`, che dopo il POST era la pagina stessa. Ora ogni
+destinazione è fissa (catalogo sulla riga, o il viaggio con
+`da_viaggio`) oppure arriva dal campo `ritorno` scritto dalla pagina e
+passa da `access.return_target` (che usa `safe_redirect_target`).
+
+**Foto versionate.** `Item.photo_src(mini=True)` e
+`ItemVariant.photo_src()` mettono `?v=photo_rev` nell'indirizzo;
+`editor.save_photos` incrementa `photo_rev` a ogni foto cambiata o
+tolta. Serve perché le foto si servono con `Cache-Control: private,
+max-age=86400`: senza, una foto cambiata restava vecchia per un giorno.
+
+**Ordine.** Con la migrazione v11 l'ordine per viaggio era stato
+separato da quello del catalogo su richiesta. Restava però il caso
+opposto: riordinando il catalogo, i viaggi esistenti non cambiavano
+(segnalato). Ora `reorder_items` copia le nuove posizioni sulle righe
+dei viaggi non congelati dell'utente; i viaggi conclusi non cambiano;
+il riordino nel viaggio resta locale. Accetta anche una parte della
+categoria (la lista degli archiviati): quegli oggetti si scambiano i
+posti, gli altri restano. `resync_trip_with_catalog` non riallinea più
+l'ordine (avrebbe cancellato quello scelto per il viaggio).
+
+Test: `tests/test_v3_29.py`, e `tests/item_page.py` per salvare la
+pagina oggetto come il browser.
 
 ## 4.66. Ricerca delle foto in italiano (v3.28.1)
 

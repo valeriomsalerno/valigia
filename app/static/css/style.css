@@ -1497,7 +1497,7 @@ table.catalog-items-table .drag-handle-cell .icon { width: 16px; height: 16px; }
 table.catalog-items-table td:last-child .btn { padding: 5px 6px; }
 table.catalog-items-table td:last-child .icon { width: 14px; height: 14px; }
 /* "Torna al catalogo" ancora sulla riga esatta dell'oggetto di
-   provenienza (vedi catalog/routes.py::_resolve_navigation_context —
+   provenienza (vedi catalog/routes.py::_return_url —
    niente più Referer/cronologia, un link fisso con #item-<id>): senza
    questo, la riga finirebbe scorsa ESATTAMENTE sotto la topbar fissa
    (min-height 60px), a filo o parzialmente coperta. */
@@ -2362,6 +2362,13 @@ body.editing-table-columns .col-resize-handle { display: block; }
   .new-variant-row .photo-slot { grid-column: 1 / 2; }
   .new-variant-fields { grid-column: 1 / -1; grid-row: 2; grid-template-columns: minmax(0, 1fr) 76px 56px; }
 }
+/* Modello salvato segnato da eliminare (v3.29.0): sparisce solo premendo
+   "Salva oggetto", fino ad allora si vede sbiadito e si può annullare. */
+.variant-removed-note { display: none; grid-column: 1 / -1; margin: 0; font-size: 13px; color: var(--red); }
+.variant-removed-note .btn { margin-left: 6px; }
+.new-variant-row.is-removed .variant-removed-note { display: block; }
+.new-variant-row.is-removed > :not(.variant-removed-note) { opacity: 0.4; pointer-events: none; }
+.new-variant-row.is-removed [data-remove-variant-row] { visibility: hidden; }
 
 .photo-picker {
   width: min(640px, calc(100vw - 24px));

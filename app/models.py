@@ -478,11 +478,13 @@ class Item(db.Model):
     is_public = db.Column(db.Boolean, default=False, nullable=False)
     # Vera se è stata caricata una foto per questo oggetto (il file
     # vive su disco, in DATA_DIR/item-photos/item_<id>.<ext> — vedi
-    # catalog/routes.py::upload_item_photo). Un booleano invece del
+    # catalog/photos.py). Un booleano invece del
     # nome del file: l'estensione può cambiare a ogni ricaricamento
     # (jpg sostituito da png, per dire), quindi si cerca sul disco al
     # momento di servirla, non si tiene il nome esatto in database.
     has_photo = db.Column(db.Boolean, default=False, nullable=False)
+    # Versione della foto, nell'indirizzo (?v=): vedi migrations._migrate_to_v30.
+    photo_rev = db.Column(db.Integer, default=0, nullable=False)
     # Icona Lucide (lucide.dev) a scelta libera — come Category.icon,
     # mai un menu a tendina curato — mostrata al posto dell'icona
     # generica "immagine" quando l'oggetto NON ha una foto caricata
@@ -511,6 +513,16 @@ class Item(db.Model):
     @property
     def has_variants(self) -> bool:
         return len(self.variants) > 0
+
+    def photo_src(self, mini: bool = True) -> str:
+        """
+        Indirizzo della foto: con mini la miniatura per gli elenchi
+        (app/thumbnails.py), senza l'originale per lo zoom. Porta la
+        versione (?v=photo_rev): cambiando foto cambia l'indirizzo, e il
+        telefono non mostra più quella vecchia rimasta in cache.
+        """
+        from flask import url_for
+        return url_for("catalog.item_photo_file", item_id=self.id, v=self.photo_rev, mini=1 if mini else None)
 
     def __repr__(self):
         return f"<Item {self.name} (utente {self.owner_id})>"
@@ -541,12 +553,20 @@ class ItemVariant(db.Model):
     owned_qty = db.Column(db.Integer, default=1, nullable=False)
     sort_order = db.Column(db.Integer, default=0, nullable=False)
     has_photo = db.Column(db.Boolean, default=False, nullable=False)
+    # Versione della foto, nell'indirizzo (?v=): vedi migrations._migrate_to_v30.
+    photo_rev = db.Column(db.Integer, default=0, nullable=False)
 
     item = db.relationship("Item", back_populates="variants")
     # Come Item.trip_items: nessuna cascata cieca, ci pensa
     # _protect_frozen_history (righe dei viaggi aperti eliminate, quelle
     # dei viaggi conclusi conservate con la propria istantanea).
     trip_quantities = db.relationship("TripItemVariantQty", back_populates="item_variant")
+
+    def photo_src(self, mini: bool = True) -> str:
+        """Indirizzo della foto (miniatura per gli elenchi), con la versione: vedi Item.photo_src."""
+        from flask import url_for
+        return url_for("catalog.variant_photo_file", item_id=self.item_id, variant_id=self.id,
+                       v=self.photo_rev, mini=1 if mini else None)
 
     def __repr__(self):
         return f"<ItemVariant {self.description} (oggetto {self.item_id})>"

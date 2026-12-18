@@ -26,11 +26,9 @@ def _photo_bytes(size=(3000, 2000), fmt="JPEG", mode="RGB", color=(200, 30, 30),
 
 
 def _upload_item_photo(client, item_id, data, filename="foto.jpg"):
-    return client.post(
-        f"/catalogo/oggetti/{item_id}/foto/carica",
-        data={"photo_file": (io.BytesIO(data), filename)},
-        content_type="multipart/form-data", follow_redirects=True,
-    )
+    """La foto si sceglie nella pagina dell'oggetto e parte con "Salva oggetto" (v3.29.0)."""
+    from tests.item_page import save_item_page
+    return save_item_page(client, client.application, item_id, files={"photo_file": (io.BytesIO(data), filename)})
 
 
 def _setup(app, tmp_path, monkeypatch):
@@ -132,8 +130,9 @@ def test_le_pagine_chiedono_la_miniatura_e_lo_zoom_l_originale(app, tmp_path, mo
         item_id = _new_item(admin, "Maglione").id
     _upload_item_photo(client, item_id, _photo_bytes(size=(400, 400)))
     html = client.get("/catalogo/oggetti").data.decode("utf-8")
-    assert f'src="/catalogo/oggetti/{item_id}/foto?mini=1"' in html
-    assert f'data-full-src="/catalogo/oggetti/{item_id}/foto"' in html
+    # Con la versione della foto (?v=, v3.29.0): cambiandola cambia l'indirizzo.
+    assert f'src="/catalogo/oggetti/{item_id}/foto?v=1&amp;mini=1"' in html
+    assert f'data-full-src="/catalogo/oggetti/{item_id}/foto?v=1"' in html
 
 
 def test_copertina_caricata_ridotta_negli_elenchi(app, tmp_path, monkeypatch):

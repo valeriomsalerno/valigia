@@ -1095,6 +1095,17 @@ def _migrate_to_v29(conn) -> None:
     _add_column(conn, "users", "totp_recovery_hashes", "TEXT")
 
 
+def _migrate_to_v30(conn) -> None:
+    """
+    v3.29.0 — photo_rev su items e item_variants: cresce a ogni foto
+    cambiata e finisce nell'indirizzo della foto (?v=). Il telefono tiene
+    le foto in cache per un giorno: senza un indirizzo nuovo, dopo aver
+    cambiato una foto si continuava a vedere la vecchia.
+    """
+    _add_column(conn, "items", "photo_rev", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "item_variants", "photo_rev", "INTEGER NOT NULL DEFAULT 0")
+
+
 # Elenco ordinato delle migrazioni: indice 0 porta alla versione 1, ecc.
 _MIGRATIONS = [
     _migrate_to_v1,
@@ -1126,6 +1137,7 @@ _MIGRATIONS = [
     _migrate_to_v27,
     _migrate_to_v28,
     _migrate_to_v29,
+    _migrate_to_v30,
 ]
 
 

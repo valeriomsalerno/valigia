@@ -107,7 +107,7 @@
         <td>
           {% if item.has_photo %}
           <div class="item-photo-thumb" style="margin-right:8px;">
-            <img src="{{ url_for('catalog.item_photo_file', item_id=item.id, mini=1) }}" data-full-src="{{ url_for('catalog.item_photo_file', item_id=item.id) }}" alt="Foto di {{ item.name }}" loading="lazy" data-photo-zoom-trigger>
+            <img src="{{ item.photo_src() }}" data-full-src="{{ item.photo_src(False) }}" alt="Foto di {{ item.name }}" loading="lazy" data-photo-zoom-trigger>
           </div>
           {% elif item.icon %}
           <div class="item-photo-thumb" style="margin-right:8px;">
@@ -142,6 +142,7 @@
           <a href="{{ url_for('catalog.item_detail', item_id=item.id) }}" class="btn btn-ghost btn-sm"><i data-lucide="pencil" class="icon"></i></a>
           <form method="post" action="{{ url_for('catalog.toggle_archive_item', item_id=item.id) }}" style="display:inline;">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="ritorno" value="{{ list_url }}">
             <button type="submit" class="btn btn-ghost btn-sm" title="{{ 'Ripristina' if show_archived else 'Archivia' }}">
               <i data-lucide="{{ 'rotate-ccw' if show_archived else 'archive' }}" class="icon"></i>
             </button>
@@ -150,6 +151,7 @@
           <form method="post" action="{{ url_for('catalog.delete_item', item_id=item.id) }}" style="display:inline;"
                 onsubmit="return confirm('Eliminare definitivamente questo oggetto dal catalogo?{{ ' Verrà tolto dai viaggi ancora aperti; nei viaggi già conclusi resta com\\\'era.' if item.trip_items else '' }} L\'azione non è reversibile.');">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="ritorno" value="{{ list_url }}">
             <button type="submit" class="btn btn-ghost btn-sm" title="Elimina definitivamente">
               <i data-lucide="trash-2" class="icon" style="color:var(--red);"></i>
             </button>

@@ -1,41 +1,63 @@
-{# Un riquadro foto da riempire PRIMA di salvare (pagina Nuovo oggetto,
-   v3.28.0): file dal telefono, foto trovata online (indirizzo nel campo
-   nascosto, la scarica il server al salvataggio) o incollata. Il
-   comportamento è in static/js/item_page.js. #}
-{% macro photo_slot(file_name, url_name, url_value='', small=false) %}
+{# Pezzi della pagina di un oggetto (catalog/item_detail.html). Tutti i
+   campi appartengono al modulo principale con form="item-edit-form":
+   la pagina si salva con UN solo pulsante (v3.29.0, vedi
+   app/catalog/editor.py). Il comportamento è in static/js/item_page.js. #}
+
+{# Un riquadro foto. Mostra la foto già salvata (current_src) oppure
+   quella appena scelta: un file dal telefono, o l'indirizzo di una foto
+   trovata online (url_value: la scarica il server al salvataggio).
+   remove_name: il campo che, a "1", toglie la foto salvata. #}
+{% from "_macros.html" import item_icon_or_emoji %}
+{% macro photo_slot(file_name, url_name, url_value='', small=false, current_src='', remove_name='', removed=false, placeholder_icon='') %}
+{% set shown = url_value or (current_src if not removed else '') %}
 <div class="photo-slot {{ 'photo-slot--small' if small }}" data-photo-slot>
-  <div class="{{ 'item-photo-thumb' if small else 'item-photo-preview' }} {{ 'has-photo' if url_value }}" data-photo-slot-preview>
-    {% if url_value %}<img src="{{ url_value }}" alt="" referrerpolicy="no-referrer">{% else %}<i data-lucide="image" class="icon"></i>{% endif %}
+  <div class="{{ 'item-photo-thumb' if small else 'item-photo-preview' }} {{ 'has-photo' if shown }}" data-photo-slot-preview>
+    {% if shown %}<img src="{{ shown }}" alt="" referrerpolicy="no-referrer">{% elif placeholder_icon %}{{ item_icon_or_emoji(placeholder_icon) }}{% else %}<i data-lucide="image" class="icon"></i>{% endif %}
   </div>
   <input type="file" name="{{ file_name }}" accept="image/*" form="item-edit-form" hidden data-photo-slot-file>
   <input type="hidden" name="{{ url_name }}" value="{{ url_value }}" form="item-edit-form" data-photo-slot-url>
+  {% if remove_name %}<input type="hidden" name="{{ remove_name }}" value="{{ '1' if removed }}" form="item-edit-form" data-photo-slot-remove>{% endif %}
   <div class="item-photo-actions">
     <button type="button" class="btn btn-ghost btn-sm" data-photo-slot-choose title="Scatta o scegli una foto">
       <i data-lucide="camera" class="icon"></i>{% if not small %} Scatta o scegli{% endif %}
     </button>
-    <button type="button" class="btn btn-ghost btn-sm" data-photo-picker data-picker-mode="fill" title="Cerca una foto online">
+    <button type="button" class="btn btn-ghost btn-sm" data-photo-picker title="Cerca una foto online">
       <i data-lucide="image-down" class="icon"></i>{% if not small %} Cerca online{% endif %}
     </button>
-    <button type="button" class="btn btn-ghost btn-sm" data-photo-slot-clear title="Togli la foto" style="{{ '' if url_value else 'display:none;' }}">
+    <button type="button" class="btn btn-ghost btn-sm" data-photo-slot-clear title="Togli la foto" aria-label="Togli la foto" style="{{ '' if shown else 'display:none;' }}">
       <i data-lucide="x" class="icon"></i>
     </button>
   </div>
 </div>
 {% endmacro %}
 
-{% macro new_variant_row(i, row) %}
-<div class="new-variant-row" data-new-variant-row>
-  {{ photo_slot('nuovi_modelli-' ~ i ~ '-foto', 'nuovi_modelli-' ~ i ~ '-foto_url', row.foto_url or '', small=true) }}
+{# Una riga "Modelli": un modello già salvato (row.variant_id) o una
+   riga nuova. Togliere un modello salvato lo segna da eliminare (si
+   può annullare) e lo elimina davvero solo premendo "Salva oggetto". #}
+{% macro variant_row(row) %}
+{% set p = row.field_prefix %}
+{% set v = row.current_variant %}
+<div class="new-variant-row {{ 'is-removed' if row.elimina }}" data-new-variant-row {% if v %}data-saved-variant{% endif %}>
+  {{ photo_slot(p ~ '-foto', p ~ '-foto_url', row.foto_url or '', small=true,
+                current_src=(v.photo_src() if v and v.has_photo else ''),
+                remove_name=(p ~ '-togli_foto' if v else ''), removed=row.togli_foto) }}
   <div class="new-variant-fields">
-    <input type="text" name="nuovi_modelli-{{ i }}-descrizione" form="item-edit-form" value="{{ row.descrizione or '' }}"
+    <input type="text" name="{{ p }}-descrizione" form="item-edit-form" value="{{ row.descrizione }}"
            maxlength="200" placeholder="Es. Camicia bianca elegante" aria-label="Nome del modello" data-variant-description autocomplete="off">
-    <input type="text" name="nuovi_modelli-{{ i }}-peso" form="item-edit-form" value="{{ row.peso_testo or '' }}"
+    <input type="text" name="{{ p }}-peso" form="item-edit-form" value="{{ row.peso_testo }}"
            inputmode="decimal" placeholder="Peso (g)" aria-label="Peso in grammi" autocomplete="off">
-    <input type="number" name="nuovi_modelli-{{ i }}-posseduti" form="item-edit-form" value="{{ row.posseduti_testo or '1' }}"
+    <input type="number" name="{{ p }}-posseduti" form="item-edit-form" value="{{ row.posseduti_testo or '1' }}"
            min="0" max="999" inputmode="numeric" aria-label="Quanti ne possiedi" title="Quanti ne possiedi">
   </div>
+  {% if v %}<input type="hidden" name="{{ p }}-elimina" value="{{ '1' if row.elimina }}" form="item-edit-form" data-variant-delete>{% endif %}
   <button type="button" class="btn btn-ghost btn-sm" data-remove-variant-row title="Togli questo modello" aria-label="Togli questo modello">
     <i data-lucide="trash-2" class="icon"></i>
   </button>
+  {% if v %}
+  <p class="variant-removed-note">
+    Verrà eliminato premendo "Salva oggetto"; le sue quantità nei viaggi ancora aperti andranno perse (i viaggi conclusi restano com'erano).
+    <button type="button" class="btn btn-ghost btn-sm" data-undo-remove-variant>Annulla</button>
+  </p>
+  {% endif %}
 </div>
 {% endmacro %}

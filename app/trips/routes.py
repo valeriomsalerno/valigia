@@ -475,8 +475,6 @@ def recompute(trip_id):
         parts.append(f"{sync_result['added']} oggetti aggiunti dal catalogo")
     if sync_result["removed"]:
         parts.append(f"{sync_result['removed']} oggetti rimossi (nel frattempo archiviati nel catalogo)")
-    if sync_result["reordered"]:
-        parts.append("ordine riallineato al catalogo")
 
     if parts:
         flash("Ricalcolo completato: " + ", ".join(parts) + ".", "success")

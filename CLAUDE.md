@@ -57,8 +57,14 @@ node tests/manual_js_checks/verify_stepper_and_offline_queue.js
   (controlli contro indirizzi della rete locale, dimensione, formato).
 - **Archiviazione**: tocca solo i viaggi non ancora iniziati
   (`utils.upcoming_trip_items_of`); conclusi e in corso non cambiano.
-- **Redirect**: una destinazione che arriva dal browser (`next`,
-  `ritorno`, Referer) passa da `app.access.safe_redirect_target`.
+- **Redirect**: dopo un'azione mai il Referer (unica eccezione: il
+  token CSRF scaduto, che ricarica la pagina del modulo). Si torna a
+  una pagina fissa o al campo `ritorno` scritto dalla pagina, con
+  `app.access.return_target`; ogni destinazione che arriva dal browser
+  (`next`, `ritorno`) passa da `app.access.safe_redirect_target`.
+- **Pagina oggetto**: un solo modulo, salvato da `catalog/editor.py`;
+  le foto passano da `catalog/photos.py` e negli indirizzi si usa
+  `item.photo_src()` / `variant.photo_src()` (con la versione).
 - **Jinja**: non chiamare `items`, `keys` o `values` le chiavi di un
   dizionario passato a un template.
 

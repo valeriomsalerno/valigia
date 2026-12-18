@@ -46,6 +46,17 @@ def safe_redirect_target(url: str | None) -> str | None:
     return None
 
 
+def return_target(default: str) -> str:
+    """
+    Dove tornare dopo un'azione (v3.29.0): il campo "ritorno" che la
+    pagina mette nel modulo, se porta a questa app, altrimenti `default`.
+    Mai il Referer: è "la pagina di prima", che dopo un modulo
+    ripresentato o un salvataggio è la pagina stessa (bug reale: la
+    pagina "Modifica modello" tornava su se stessa a ogni salvataggio).
+    """
+    return safe_redirect_target(request.values.get("ritorno")) or default
+
+
 def admin_required(view_func):
     """
     Decoratore da usare DOPO @login_required: restituisce 403 se

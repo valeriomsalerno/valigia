@@ -262,22 +262,24 @@ def test_foto_da_internet_per_oggetto_e_modello(app, data_dir, monkeypatch):
         item_id, variant_id = item.id, variant.id
     monkeypatch.setattr("app.photo_fetch.download_image", lambda url: (_png_bytes(), "png"))
 
+    # v3.29.0: la foto scelta online resta nel riquadro e parte con "Salva oggetto".
     page = client.get(f"/catalogo/oggetti/{item_id}").data.decode("utf-8")
-    assert f'data-picker-action="/catalogo/oggetti/{item_id}/foto/da-internet"' in page
-    assert f'data-picker-action="/catalogo/oggetti/{item_id}/modelli/{variant_id}/foto/da-internet"' in page
+    assert 'name="photo_url"' in page and f'name="modelli-{variant_id}-foto_url"' in page
+    assert "data-picker-action" not in page
 
-    resp = client.post(f"/catalogo/oggetti/{item_id}/foto/da-internet", data={"indirizzo": "https://example.org/b.png"},
-                       follow_redirects=True)
-    assert "Foto scaricata e salvata" in resp.data.decode("utf-8")
-    client.post(f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/foto/da-internet", data={"indirizzo": "https://example.org/g.png"})
+    from tests.item_page import save_item_page
+    save_item_page(client, app, item_id, fields={"photo_url": "https://example.org/b.png"},
+                   variants={variant_id: {"foto_url": "https://example.org/g.png"}})
     with app.app_context():
-        assert db.session.get(Item, item_id).has_photo and db.session.get(ItemVariant, variant_id).has_photo
+        item, variant = db.session.get(Item, item_id), db.session.get(ItemVariant, variant_id)
+        assert item.has_photo and variant.has_photo
+        assert item.photo_rev == 1 and variant.photo_rev == 1
     assert client.get(f"/catalogo/oggetti/{item_id}/foto").status_code == 200
 
-    # L'oggetto di un altro utente: 404.
+    # L'oggetto di un altro utente: 404, e niente viene scaricato.
     with app.app_context():
         other_item_id = _new_item(db.session.get(User, _make_user("altro")), "Altrui").id
-    assert client.post(f"/catalogo/oggetti/{other_item_id}/foto/da-internet", data={"indirizzo": "https://x.org/a.png"}).status_code == 404
+    assert client.post(f"/catalogo/oggetti/{other_item_id}", data={"photo_url": "https://x.org/a.png"}).status_code == 404
 
 
 def test_ricerca_foto_risponde_in_json(app, monkeypatch):
