@@ -1254,7 +1254,9 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
    steppers delle valigie fisiche, senza però nasconderlo/attenuarlo: può
    coesistere con quantità nelle valigie (es. 2 paia di scarpe in valigia
    + 1 paio indossato). */
-.qty-stepper--worn { background: var(--brass-100); border-color: var(--brass-300); }
+/* --brass-300 non è mai esistito: il bordo ricadeva sul colore del
+   testo e l'"indosso" sembrava cerchiato di nero. */
+.qty-stepper--worn { background: var(--brass-100); border-color: color-mix(in srgb, var(--brass-600) 45%, var(--paper)); }
 
 /* Avviso quando un oggetto viene messo in una valigia diversa dalla sua
    tipologia predefinita (Item.default_luggage_type): mai un blocco,
@@ -1268,10 +1270,110 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
   flex-shrink: 0;
 }
 
+/* Riga in due parti (v3.29.0): .item-row-head (nome, spesa, dettagli) e
+   .qty-groups (obiettivo, valigie, indosso). Sul computer la testa si
+   "scioglie" nella riga e l'ordine visivo resta quello di sempre. */
+.item-row-head { display: contents; }
+.item-row .drag-handle { order: 0; }
+.item-row .item-name-col { order: 1; }
+.item-row .qty-groups { order: 2; }
+.item-row .row-expand-btn { order: 2; }
+.item-row .qty-overflow-warning { order: 3; }
+.item-row .missing-stepper { order: 4; }
+.item-row .info-btn { order: 5; }
+.item-name-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.qty-columns-head { display: none; }
+.row-expand-btn { display: none; }
+
+/* -------------------------------------------------------------------------
+   Telefono (v3.29.0, vista "due righe"). Prima ogni oggetto occupava
+   quasi metà schermo: maniglia su una riga, nome, contatori su tre righe
+   (ognuno con la sua etichetta), (i) su un'altra. Ora:
+   1. nome e stato, carrello e (i) sulla stessa riga;
+   2. i contatori in una griglia, senza etichetta: i nomi delle colonne
+      stanno una volta sola in cima alla categoria (.qty-columns-head),
+      e restano visibili scorrendo.
+   ------------------------------------------------------------------------- */
 @media (max-width: 680px) {
-  .item-row { flex-wrap: wrap; }
-  .item-name-col { flex: 1 1 100%; }
-  .qty-groups { flex: 1 1 auto; }
+  .category-panel { overflow: clip; } /* "hidden" impedirebbe all'intestazione di restare in vista */
+  .qty-columns-head {
+    display: grid;
+    grid-template-columns: repeat(var(--qty-cols), minmax(0, 1fr));
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    padding: 6px 13px 5px 11px;
+    background: var(--ivory);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--ink-500);
+    text-align: center;
+  }
+  .qty-columns-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* La barra colorata della categoria parte dalla prima riga, non dai
+     nomi delle colonne (altrimenti l'angolo arrotondato la taglia a "("). */
+  .category-panel:has(> .qty-columns-head:not(.qty-columns-head--many))::before { top: 27px; }
+  .qty-columns-head--many { display: none; }
+
+  .item-row { display: block; padding: 7px 12px 9px 10px; }
+  .item-row-head { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+  .item-row-head .drag-handle { width: 16px; margin-left: -2px; }
+  .item-row-head .item-photo-thumb { width: 28px; height: 28px; border-radius: 7px; }
+  .item-name-col { flex: 1 1 auto; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; }
+  .item-name-btn { font-size: 15.5px; }
+  .item-status-label { white-space: nowrap; font-weight: 600; font-size: 12px; }
+  .item-row[data-status="conservato"] .item-status-label { color: var(--green); }
+  .item-row[data-status="da_indossare"] .item-status-label { color: var(--blue); }
+  .item-row[data-status="da_comprare"] .item-status-label { color: var(--red); }
+  .item-row[data-status="da_preparare"] .item-status-label { color: var(--brass-700); }
+
+  /* Oltre l'obiettivo: solo l'icona (la frase completa è nel title). */
+  .qty-overflow-text { display: none; }
+
+  /* Da comprare: finché è zero si vede solo "carrello +"; il primo +
+     lo accende e compaiono numero e −. */
+  .missing-stepper button, .missing-stepper input { height: 34px; }
+  .missing-stepper[data-active="false"] [data-step="-1"],
+  .missing-stepper[data-active="false"] input { display: none; }
+  .missing-stepper[data-active="false"] .cart-icon { padding-right: 0; }
+  .info-btn { width: 34px; height: 34px; margin-right: -6px; }
+
+  .qty-groups {
+    display: grid;
+    grid-template-columns: repeat(var(--qty-cols), minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .qty-groups--many { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .item-row[data-overflow="true"] .qty-groups { border-radius: 10px; }
+  .qty-groups .qty-stepper { position: relative; border-radius: 10px; min-width: 0; }
+  .qty-groups .qty-stepper button { flex: 1 1 0; min-width: 24px; width: auto; height: 38px; font-size: 18px; }
+  /* 16px: sotto, Safari su iPhone ingrandisce la pagina al tocco del numero. */
+  .qty-groups .qty-stepper input { flex: 0 0 28px; width: 28px; min-width: 0; font-size: 16px; }
+  .qty-groups:not(.qty-groups--many) .qty-label { display: none; }
+  .qty-groups--many .qty-label { padding: 0 0 0 8px; max-width: 46px; overflow: hidden; text-overflow: ellipsis; }
+  /* "Non necessario": una riga sola finché non si tocca "Imposta". */
+  .item-row[data-status="non_necessario"]:not(.is-open) .qty-groups { display: none; }
+  .item-row[data-status="non_necessario"] .row-expand-btn,
+  .item-row.is-open .row-expand-btn {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper);
+    color: var(--ink-700);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .qty-groups .qty-stepper .mismatch-flag { position: absolute; top: 2px; right: 2px; margin: 0; width: 11px; height: 11px; }
 }
 
 /* -------------------------------------------------------------------------
@@ -2009,9 +2111,9 @@ body.editing-table-columns .col-resize-handle { display: block; }
   background: var(--line); border-radius: 2px; transition: background 0.15s, width 0.15s;
 }
 .col-resize-handle:hover::after, .col-resize-handle.is-resizing::after {
-  background: var(--brass-500); width: 4px;
+  background: var(--brass-600); width: 4px;
 }
-[data-column-edit-toggle].is-active { background: var(--brass-100); border-color: var(--brass-400); }
+[data-column-edit-toggle].is-active { background: var(--brass-100); border-color: var(--brass-600); }
 
 /* Widget foto di un oggetto/modello: miniatura quadrata + pulsanti azione accanto */
 .item-photo-widget { display: flex; align-items: center; gap: 14px; }
@@ -2076,7 +2178,7 @@ body.editing-table-columns .col-resize-handle { display: block; }
 .public-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .public-toggle .icon { width: 16px; height: 16px; color: var(--ink-300); transition: color 0.15s; }
 .public-toggle input:checked + .icon { color: var(--brass-600); }
-.public-toggle:hover .icon { color: var(--brass-400); }
+.public-toggle:hover .icon { color: var(--brass-600); }
 
 /* Elenco spoglio nella pagina "Catalogo pubblico" (impostazioni) */
 .public-catalog-list { display: flex; flex-direction: column; }

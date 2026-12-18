@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.29.0** (rilasciata 18 dicembre 2026). Changelog
+**Versione corrente: v3.30.0** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,39 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.68. Riga del viaggio in due righe sul telefono (v3.30.0)
+
+Ritorno indietro: `stabile-3.28.1` (la 3.29.0 non era ancora stata
+installata). Nessuna migrazione.
+
+Segnalazione: "sono tutte informazioni importanti ma prendono troppa
+porzione dello schermo". Tra le quattro proposte (una riga con scheda,
+una valigia alla volta, tabella, due righe) è stata scelta la "due
+righe", da migliorare.
+
+**Markup** (`trips/workspace.html`): `.item-row` contiene
+`.item-row-head` (maniglia, nome e stato, `row-expand-btn`, avviso,
+`.missing-stepper`, `.info-btn`) e `.qty-groups` (obiettivo, valigie,
+indosso). Gli stepper hanno gli stessi attributi di prima: il JS non è
+cambiato, a parte `initRowExpand`.
+
+**Computer**: `.item-row-head { display: contents }` e `order` sui figli
+rimettono tutto su una riga, nell'ordine di sempre.
+
+**Telefono** (≤ 680px): `.qty-groups` è una griglia di `--qty-cols`
+colonne (valigie + 2) senza etichette, che stanno in
+`.qty-columns-head`, sticky in cima a ogni categoria (per questo il
+pannello usa `overflow: clip`: con `hidden` lo sticky non funziona).
+Con più di 3 valigie (`many_luggages`) la griglia va a capo e le
+etichette tornano nelle caselle. Il numero è a 16px: sotto, Safari su
+iPhone ingrandisce la pagina al tocco. Le righe `non_necessario`
+nascondono i contatori finché non hanno `.is-open`, che resta anche se
+lo stato cambia (altrimenti i pulsanti sparirebbero sotto il dito).
+
+`tests/test_v3_30.py` controlla anche che ogni `var(--…)` del CSS sia
+definita: tre non lo erano (`--brass-300/400/500`) e il bordo
+ricadeva sul colore del testo.
 
 ## 4.67. Pagina oggetto con un solo "Salva", foto versionate, ordine del catalogo nei viaggi (v3.29.0)
 

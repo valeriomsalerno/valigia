@@ -8,44 +8,34 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.29.0 — 18 dicembre 2026 — Pagina oggetto con un solo "Salva", ordine del catalogo nei viaggi
+## v3.30.0 — 18 dicembre 2026 — Il viaggio sul telefono: due righe per oggetto
 
-Una piccola modifica al database (la versione delle foto), applicata da
-sola all'avvio con una copia di sicurezza prima. Per tornare indietro:
-etichetta `stabile-3.28.1` più la copia in `data/backups/` (vedi sotto).
+Nessuna modifica al database. Per tornare indietro: etichetta
+`stabile-3.28.1` (ultima versione installata prima di questa).
 
-### La pagina di un oggetto si salva tutta insieme
+### Più oggetti nello schermo
 
-Nome, regole, foto e **modelli** si cambiano nella stessa pagina e si
-salvano con **Salva oggetto**. Non ci sono più la pagina "Modifica
-modello", il pulsante "Aggiungi modello" a parte e i pulsanti foto che
-salvavano da soli: ogni modello è una riga con nome, peso, quanti ne
-hai e la sua foto, modificabile sul posto.
+Sul telefono ogni oggetto del viaggio occupa due righe invece di
+quasi metà schermo:
 
-- **Aggiungi un modello** aggiunge una riga; il cestino su un modello
-  già salvato lo segna da eliminare (con **Annulla**), e lo elimina
-  davvero solo quando salvi.
-- Dopo il salvataggio torni sempre al catalogo, sulla riga dell'oggetto
-  (o al viaggio, se venivi da lì). Prima, dalla pagina di un modello,
-  salvare ti lasciava sulla stessa pagina e ogni salvataggio aggiungeva
-  una pagina alla cronologia: per uscire bisognava tornare indietro più
-  volte.
+- **prima riga**: nome, stato (colorato), carrello e dettagli;
+- **seconda riga**: obiettivo, una casella per ogni valigia e indosso,
+  con − e + più grandi di prima.
 
-### Le foto cambiate si vedono subito
+I nomi delle colonne (Obiettivo, Cabina, Stiva, Indosso) sono scritti una
+volta sola in cima alla categoria e restano visibili mentre scorri. Con
+più di tre valigie le caselle vanno a capo e tengono il loro nome.
 
-Il telefono tiene le foto in memoria per un giorno: cambiandone una
-continuavi a vedere la vecchia. Ora ogni foto nuova ha un indirizzo
-nuovo e compare subito, nel catalogo e nei viaggi.
+- Gli oggetti **Non necessario** stanno su una riga sola: **Imposta** apre
+  i contatori, che restano aperti finché non tocchi **Chiudi**.
+- Il carrello, finché non manca niente, è solo un pulsante +: al primo
+  tocco compaiono il numero e il −.
+- "Oltre l'obiettivo" diventa una piccola icona di avviso.
 
-### Riordinare il catalogo aggiorna i viaggi
+Sul computer la riga resta com'era.
 
-Trascinando gli oggetti nel **Catalogo**, il nuovo ordine arriva subito
-in tutti i viaggi non ancora conclusi. Riordinare dentro un viaggio
-resta una cosa di quel viaggio soltanto. I viaggi conclusi restano
-come sono. "Ricalcola" non tocca più l'ordine.
+### Piccole correzioni
 
-### Per tornare indietro
-
-`git checkout stabile-3.28.1 && docker compose up -d --build`. La
-versione precedente ignora la colonna nuova, quindi funziona anche sul
-database aggiornato.
+- La casella "indosso" aveva un bordo quasi nero: il colore che doveva
+  usare non esisteva. Corretto, insieme a due casi uguali (la maniglia
+  per allargare le colonne e i pulsanti "pubblico").
