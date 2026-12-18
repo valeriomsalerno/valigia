@@ -45,7 +45,7 @@ def test_row_has_head_and_counters_and_column_names(app):
     head = re.search(r'<div class="qty-columns-head ?"[^>]*style="--qty-cols: (\d+);"[^>]*>(.*?)</div>', html, re.S)
     assert head, "manca l'intestazione delle colonne"
     assert head.group(1) == "4"  # obiettivo, due valigie, indosso
-    labels = re.findall(r"<span>([^<]+)</span>", head.group(2))
+    labels = re.findall(r"<span>(?:<svg.*?</svg>)?([^<]+)</span>", head.group(2), re.S)
     assert labels[0] == "Obiettivo" and labels[-1] == "Indosso" and len(labels) == 4
 
     row = _row(html, ti_id)

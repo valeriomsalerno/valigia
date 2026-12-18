@@ -199,6 +199,10 @@ def workspace(trip_id):
         grouped=grouped,
         my_luggages=my_luggages,
         luggage_labels=luggage_display_labels(my_luggages),
+        # Simbolo di ogni valigia (quello scelto in Impostazioni per la sua
+        # tipologia): sul telefono è l'unico segno, dentro il contatore, di
+        # quale valigia sia (vedi .qty-icon in style.css).
+        luggage_icons={tl.id: current_user.luggage_type_icon(tl.luggage.tipologia) for tl in my_luggages},
         stats=trip_stats(trip, current_user),
         categories=categories,
         search=search,

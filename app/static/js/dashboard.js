@@ -318,6 +318,65 @@ function initWornStepper() {
     .row-expand-btn in style.css). "Imposta" apre i contatori di quella
     riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
     a zero, i pulsanti sparirebbero sotto il dito. */
+/** Simboli delle valigie per le righe del viaggio (vedi
+    data-luggage-symbols in workspace.html): ogni utente sceglie il suo
+    per tipologia, quindi non possono essere già nel foglio dei disegni.
+    Si costruiscono qui, una volta sola, dalla libreria Lucide (più le
+    icone "lab"), e tutti i contatori li richiamano con <use>. */
+function initLuggageSymbols() {
+  const holder = document.querySelector("[data-luggage-symbols]");
+  const sprite = document.getElementById("i-target")?.parentNode;
+  if (!holder || !sprite || !window.lucide) return;
+  let names = [];
+  try { names = JSON.parse(holder.dataset.luggageSymbols || "[]"); } catch (_) { return; }
+  const NS = "http://www.w3.org/2000/svg";
+  const pascal = (name) => String(name).split(/[-_\s]+/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join("");
+  const lab = window.LUCIDE_LAB_ICONS || {};
+  names.forEach((name) => {
+    const id = `i-lug-${name}`;
+    if (document.getElementById(id)) return;
+    const node = window.lucide.icons[pascal(name)] || lab[pascal(name)] || window.lucide.icons.Briefcase;
+    if (!node) return;
+    const symbol = document.createElementNS(NS, "symbol");
+    symbol.setAttribute("id", id);
+    symbol.setAttribute("viewBox", "0 0 24 24");
+    node.forEach(([tag, attrs]) => {
+      const el = document.createElementNS(NS, tag);
+      Object.entries(attrs || {}).forEach(([k, v]) => { if (k !== "key") el.setAttribute(k, v); });
+      symbol.appendChild(el);
+    });
+    sprite.appendChild(symbol);
+  });
+}
+
+/** Gli avvisi (triangolo accanto al carrello, triangolino su un
+    contatore) avevano solo un title, che sul telefono non compare mai:
+    al tocco ora dicono a cosa si riferiscono. */
+function initWarningExplain() {
+  const say = (text) => { if (window.showToast) window.showToast(text, "info"); };
+  document.addEventListener("click", (e) => {
+    const overflow = e.target.closest("[data-overflow-explain]");
+    if (overflow) {
+      const row = overflow.closest(".item-row");
+      if (!row) return;
+      const num = (input) => Number(input && input.value) || 0;
+      const target = num(row.querySelector(".qty-stepper--target input"));
+      const packed = Array.from(row.querySelectorAll(".qty-groups .qty-stepper:not(.qty-stepper--target) input"))
+        .reduce((sum, input) => sum + num(input), 0);
+      say(`${row.dataset.itemName}: tra valigie e indosso ne hai ${packed}, l'obiettivo è ${target}. È solo un avviso.`);
+      return;
+    }
+    const flag = e.target.closest(".mismatch-flag");
+    if (flag) {
+      e.preventDefault();
+      const stepper = flag.closest(".qty-stepper");
+      const title = stepper ? stepper.title : "";
+      const reason = title.includes("attenzione: ") ? title.split("attenzione: ").pop() : title;
+      say(reason ? `Attenzione: ${reason}.` : "Valigia diversa da quella prevista per questo oggetto.");
+    }
+  });
+}
+
 function initRowExpand() {
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-row-expand]");
@@ -916,6 +975,9 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
     let dragRow = null;
     let placeholder = null;
     let pointerId = null;
+    let grabOffset = 0;    // distanza tra il dito e il bordo alto della riga
+    let lastY = 0;         // ultima posizione del dito (coordinate della finestra)
+    let scrollFrame = null;
 
     const rowsInOrder = () => Array.from(container.querySelectorAll(rowSelector));
 
@@ -931,29 +993,94 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
       return el;
     };
 
-    const onPointerMove = (e) => {
-      if (dragRow === null || e.pointerId !== pointerId) return;
-      e.preventDefault();
-      // SPOSTAMENTO relativo dal punto di presa, non una posizione
-      // assoluta: "translateY" muove l'elemento RISPETTO alla propria
-      // posizione naturale, non rispetto alla finestra — usare
-      // "e.clientY" da solo (una coordinata assoluta nella pagina)
-      // faceva apparire il blocco sempre più lontano dal puntatore
-      // quanto più in basso si trovava nella pagina (bug reale
-      // segnalato: "lo vedo molto sotto al mouse").
-      const deltaY = e.clientY - Number(dragRow.dataset.grabStartY);
-      dragRow.style.transform = `translateY(${deltaY}px)`;
-
+    /**
+     * Mette la riga sotto il dito e il segnaposto al punto giusto.
+     *
+     * La posizione si ricalcola ogni volta dalla riga REALE (dov'è
+     * adesso, meno lo spostamento già applicato), non dal punto di
+     * presa: con lo scorrimento automatico la pagina si muove mentre il
+     * dito sta fermo, e con il segnaposto che passa sopra la riga anche
+     * la riga stessa scende. In entrambi i casi uno spostamento
+     * calcolato una volta sola la faceva restare lontano dal dito
+     * (già prima: "lo vedo molto sotto al mouse").
+     */
+    const placeAt = (clientY) => {
       const target = rowsInOrder().find((row) => {
         if (row === dragRow) return false;
         const box = row.getBoundingClientRect();
-        return e.clientY < box.top + box.height / 2;
+        return clientY < box.top + box.height / 2;
       });
       if (target) {
-        container.insertBefore(placeholder, target);
-      } else {
+        if (placeholder.nextElementSibling !== target) container.insertBefore(placeholder, target);
+      } else if (container.lastElementChild !== placeholder) {
         container.appendChild(placeholder);
       }
+
+      // Dopo il segnaposto: spostandolo sopra la riga, la riga scende.
+      const current = Number(dragRow.dataset.dragShift || 0);
+      const naturalTop = dragRow.getBoundingClientRect().top - current;
+      // Dentro la lista: fuori verrebbe tagliata dal suo riquadro e il
+      // dito trascinerebbe una riga invisibile.
+      const box = container.getBoundingClientRect();
+      const wanted = Math.min(Math.max(clientY - grabOffset, box.top), box.bottom - dragRow.offsetHeight);
+      const shift = wanted - naturalTop;
+      dragRow.dataset.dragShift = String(shift);
+      dragRow.style.transform = `translateY(${shift}px)`;
+    };
+
+    /**
+     * Scorrimento automatico: con il dito vicino al bordo alto o basso
+     * dello schermo la pagina scorre da sola, più veloce quanto più ci
+     * si avvicina al bordo. Senza, per spostare un oggetto di molte
+     * posizioni bisognava lasciarlo, scorrere e riprenderlo più volte.
+     */
+    const EDGE = 90;          // px dal bordo in cui parte lo scorrimento
+    const MAX_SPEED = 900;    // px al secondo, con il dito sul bordo
+    const viewport = () => {
+      const vv = window.visualViewport;
+      return vv ? { top: vv.offsetTop, bottom: vv.offsetTop + vv.height } : { top: 0, bottom: window.innerHeight };
+    };
+    // Direzione e forza (da -1 a 1): più ci si avvicina al bordo, più forte.
+    const edgePull = () => {
+      const { top, bottom } = viewport();
+      const strength = (d) => Math.min(1, Math.max(0, (EDGE - d) / EDGE)) ** 2;
+      const box = container.getBoundingClientRect();
+      // Non oltre la lista: lì la riga uscirebbe dal suo riquadro e
+      // sparirebbe, e non c'è comunque un posto dove lasciarla.
+      if (lastY - top < EDGE) return box.top < top + EDGE / 2 ? -strength(lastY - top) : 0;
+      if (bottom - lastY < EDGE) return box.bottom > bottom - EDGE / 2 ? strength(bottom - lastY) : 0;
+      return 0;
+    };
+    let lastFrame = 0;
+    const autoScroll = (now) => {
+      scrollFrame = null;
+      if (dragRow === null) return;
+      const pull = edgePull();
+      if (pull === 0) return;
+      // A tempo, non a fotogrammi: su uno schermo a 120 Hz andrebbe al doppio.
+      const dt = lastFrame ? Math.min(50, now - lastFrame) : 16;
+      lastFrame = now;
+      const before = window.scrollY;
+      window.scrollBy(0, Math.sign(pull) * Math.max(1, Math.round(Math.abs(pull) * MAX_SPEED * dt / 1000)));
+      if (window.scrollY !== before) placeAt(lastY);
+      scrollFrame = requestAnimationFrame(autoScroll);
+    };
+    const startAutoScroll = () => {
+      if (scrollFrame !== null || edgePull() === 0) return;
+      lastFrame = 0;
+      scrollFrame = requestAnimationFrame(autoScroll);
+    };
+    const stopAutoScroll = () => {
+      if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
+      scrollFrame = null;
+    };
+
+    const onPointerMove = (e) => {
+      if (dragRow === null || e.pointerId !== pointerId) return;
+      e.preventDefault();
+      lastY = e.clientY;
+      placeAt(lastY);
+      startAutoScroll();
     };
 
     const onPointerUp = (e) => {
@@ -961,12 +1088,14 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
       document.removeEventListener("pointermove", onPointerMove);
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("pointercancel", onPointerUp);
+      stopAutoScroll();
 
       container.insertBefore(dragRow, placeholder);
       placeholder.remove();
       dragRow.classList.remove("is-dragging");
       dragRow.style.transform = "";
       dragRow.style.width = "";
+      delete dragRow.dataset.dragShift;
 
       const finishedRows = rowsInOrder();
       dragRow = null;
@@ -982,7 +1111,9 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
 
         dragRow = row;
         pointerId = e.pointerId;
-        row.dataset.grabStartY = String(e.clientY);
+        grabOffset = e.clientY - row.getBoundingClientRect().top;
+        lastY = e.clientY;
+        row.dataset.dragShift = "0";
 
         placeholder = makePlaceholder(row);
         row.after(placeholder);
@@ -1650,6 +1781,8 @@ document.addEventListener("DOMContentLoaded", () => {
   initWornStepper();
   initDetailPanel();
   initRowExpand();
+  initLuggageSymbols();
+  initWarningExplain();
   initMainTabs();
   initCategoryTabs();
   initShoppingPanelActions();

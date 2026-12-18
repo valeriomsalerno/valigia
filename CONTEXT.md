@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.30.0** (rilasciata 18 dicembre 2026). Changelog
+**Versione corrente: v3.31.0** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,46 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.69. Simboli nei contatori, avvisi al tocco, scorrimento nel trascinamento (v3.31.0)
+
+Ritorno indietro: `stabile-3.30.0`. Nessuna migrazione.
+
+**Simboli delle valigie.** `workspace` passa `luggage_icons` (tl.id →
+`current_user.luggage_type_icon(tipologia)`): sono scelti dall'utente
+tra tutte le icone Lucide (e "lab"), quindi non possono stare nel foglio
+`_row_icons.html`. `initLuggageSymbols` (dashboard.js) legge
+`data-luggage-symbols` e aggiunge al foglio un `<symbol id="i-lug-…">`
+per nome, costruito da `lucide.icons` / `LUCIDE_LAB_ICONS`; i contatori
+li richiamano con `row_icon('lug-' ~ nome)`. Sul telefono ogni stepper
+(non `--many`) è una griglia: − e + alti tutta la casella, al centro
+`.qty-icon` sopra il numero.
+
+**Intestazione sticky.** Nella 3.30.0 non restava in cima: la regola
+generale `.category-panel { overflow: hidden }`, più avanti nel file,
+vinceva su quella del telefono. Ora `.category-section.category-panel
+{ overflow: visible }` sul telefono. Lo sticky si ferma al primo
+antenato che ritaglia: controllare sempre con uno scorrimento vero.
+
+**Barra della categoria.** Non più `::before` (tagliata a punta
+dall'angolo, segnalato con uno screenshot) ma `border-left` di
+`.item-list` (viaggio) e `.card.category-panel` (catalogo): hanno già un
+bordo tutt'intorno, il browser li raccorda nella curva. Il vecchio
+commento spiegava perché il border-left era fallito la prima volta: era
+su un elemento senza bordo in alto.
+
+**Avvisi.** `.qty-overflow-warning` è un `<button data-overflow-explain>`;
+`initWarningExplain` mostra un messaggio (`showToast(…, "info")`) con
+totale e obiettivo letti dalla riga, e per `.mismatch-flag` la parte
+"attenzione: …" del title dello stepper.
+
+**Trascinamento** (`initDragReorder`, per tutte le liste): la posizione
+della riga si ricalcola dalla riga reale (`placeAt`), non dal punto di
+presa, perché con la pagina che scorre il dito sta fermo; a meno di 90px
+dal bordo la pagina scorre (900 px/s al bordo, a tempo e non a
+fotogrammi), solo finché l'inizio o la fine della lista non sono in
+vista; la riga resta dentro la lista (fuori verrebbe ritagliata).
+Provato con un Chromium pilotato (playwright-core), non in CI.
 
 ## 4.68. Riga del viaggio in due righe sul telefono (v3.30.0)
 

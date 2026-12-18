@@ -8,34 +8,47 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.30.0 — 18 dicembre 2026 — Il viaggio sul telefono: due righe per oggetto
+## v3.31.0 — 18 dicembre 2026 — Contatori riconoscibili, avvisi spiegati, trascinamento che scorre
 
 Nessuna modifica al database. Per tornare indietro: etichetta
-`stabile-3.28.1` (ultima versione installata prima di questa).
+`stabile-3.30.0`.
 
-### Più oggetti nello schermo
+### Ogni contatore dice di quale valigia è
 
-Sul telefono ogni oggetto del viaggio occupa due righe invece di
-quasi metà schermo:
+Sul telefono ogni contatore ha in piccolo, sopra il numero, il simbolo
+della sua colonna: il bersaglio per l'obiettivo, il simbolo della valigia
+(quello scelto in Impostazioni → Catalogo per cabina, stiva e zaino) e
+l'omino per indosso. Gli stessi simboli sono accanto ai nomi delle
+colonne in cima alla categoria.
 
-- **prima riga**: nome, stato (colorato), carrello e dettagli;
-- **seconda riga**: obiettivo, una casella per ogni valigia e indosso,
-  con − e + più grandi di prima.
+I nomi delle colonne ora restano davvero fermi in cima mentre scorri: nella
+3.30.0 scorrevano via con la pagina.
 
-I nomi delle colonne (Obiettivo, Cabina, Stiva, Indosso) sono scritti una
-volta sola in cima alla categoria e restano visibili mentre scorri. Con
-più di tre valigie le caselle vanno a capo e tengono il loro nome.
+### Lo stato sempre sotto il nome
 
-- Gli oggetti **Non necessario** stanno su una riga sola: **Imposta** apre
-  i contatori, che restano aperti finché non tocchi **Chiudi**.
-- Il carrello, finché non manca niente, è solo un pulsante +: al primo
-  tocco compaiono il numero e il −.
-- "Oltre l'obiettivo" diventa una piccola icona di avviso.
+"In valigia", "Da preparare" e gli altri stati stanno sempre sotto il
+nome, in piccolo, anche quando ci sarebbero stati accanto.
 
-Sul computer la riga resta com'era.
+### Gli avvisi si spiegano al tocco
 
-### Piccole correzioni
+- Il triangolo accanto al carrello dice quanti ne hai tra valigie e
+  indosso e qual è l'obiettivo.
+- Il triangolino su un contatore dice in quale valigia andrebbe
+  l'oggetto.
 
-- La casella "indosso" aveva un bordo quasi nero: il colore che doveva
-  usare non esisteva. Corretto, insieme a due casi uguali (la maniglia
-  per allargare le colonne e i pulsanti "pubblico").
+Prima la spiegazione compariva solo passando con il mouse, quindi mai
+sul telefono.
+
+### Trascinare scorre la pagina
+
+Trascinando un oggetto vicino al bordo alto o basso dello schermo, la
+pagina scorre da sola, più veloce quanto più sei vicino al bordo. Si
+ferma all'inizio e alla fine della categoria. Vale per il viaggio, il
+catalogo, le categorie e le tappe del calendario.
+
+### L'angolo della barra colorata
+
+La barra del colore della categoria, a sinistra delle liste, finiva a
+punta negli angoli arrotondati, con il bordo chiaro che le girava
+intorno. Ora segue l'angolo, nel viaggio e nel catalogo, sul telefono e
+sul computer.

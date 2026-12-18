@@ -6,6 +6,11 @@
 
 {% block content %}
 {{ row_icon_sprite() }}
+{# I simboli delle valigie sono scelti dall'utente tra tutte le icone:
+   non possono stare già pronti nel foglio qui sopra. initLuggageSymbols
+   (dashboard.js) li aggiunge una volta sola all'apertura, presi dalla
+   libreria Lucide, e i contatori li richiamano con row_icon('lug-…'). #}
+<span hidden data-luggage-symbols='{{ luggage_icons.values() | unique | list | tojson }}'></span>
 
 {% if not is_owner %}
 <div class="flex" style="justify-content:flex-end; margin-bottom:10px;">
@@ -213,9 +218,9 @@
        sola, e i contatori della riga sotto non ripetono l'etichetta:
        restano larghi abbastanza per il dito. #}
     <div class="qty-columns-head {{ 'qty-columns-head--many' if many_luggages }}" aria-hidden="true" style="--qty-cols: {{ qty_cols }};">
-      <span>Obiettivo</span>
-      {% for tl in my_luggages %}<span>{{ luggage_labels[tl.id] }}</span>{% endfor %}
-      <span>Indosso</span>
+      <span>{{ row_icon('target') }}Obiettivo</span>
+      {% for tl in my_luggages %}<span>{{ row_icon('lug-' ~ luggage_icons[tl.id]) }}{{ luggage_labels[tl.id] }}</span>{% endfor %}
+      <span>{{ row_icon('user') }}Indosso</span>
     </div>
     <div class="item-list" {% if not frozen %}data-reorderable{% endif %}>
       {% for ti in group.trip_items %}
@@ -257,9 +262,13 @@
              chiusa su una riga e questo pulsante apre i contatori. #}
           <button type="button" class="row-expand-btn" data-row-expand aria-expanded="false">Imposta</button>
 
-          <span class="qty-overflow-warning" title="La somma nelle valigie e indossato supera l'obiettivo impostato">
+          {# Un pulsante, non un title: sul telefono il title non si vede mai.
+             Al tocco dice a cosa si riferisce (initWarningExplain). #}
+          <button type="button" class="qty-overflow-warning" data-overflow-explain
+                  title="La somma nelle valigie e indossato supera l'obiettivo impostato"
+                  aria-label="Oltre l'obiettivo: perché?">
             {{ row_icon('alert-triangle', 'icon-12') }} <span class="qty-overflow-text">oltre l'obiettivo</span>
-          </span>
+          </button>
 
           <div class="missing-stepper" data-trip-item-id="{{ ti.id }}" data-active="{{ 'true' if ti.missing_qty > 0 else 'false' }}"
                title="Quante unità mancano da acquistare">
@@ -277,6 +286,7 @@
         <div class="qty-groups {{ 'qty-groups--many' if many_luggages }}" style="--qty-cols: {{ qty_cols }};">
           <div class="qty-stepper qty-stepper--target" data-trip-item-id="{{ ti.id }}" title="Obiettivo per questo viaggio">
             <span class="qty-label">{{ row_icon('target', 'icon-11') }}</span>
+            <span class="qty-icon">{{ row_icon('target') }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.target_qty if ti.target_qty is not none else '' }}" placeholder="—" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
@@ -291,6 +301,7 @@
           <div class="qty-stepper qty-stepper--readonly"
                title="{{ luggage_labels[tl.id] }}{% for v in ti.variant_summary() %}{{ ' — ' if loop.first else ', ' }}{{ v.quantity }}× {{ v.description }}{% endfor %}">
             <span class="qty-label">{{ luggage_labels[tl.id] }}</span>
+            <span class="qty-icon">{{ row_icon('lug-' ~ luggage_icons[tl.id]) }}</span>
             <button type="button" aria-label="Diminuisci" disabled>−</button>
             <input type="number" value="{{ ti.qty_for_luggage(tl.id) }}" readonly disabled tabindex="-1">
             <button type="button" aria-label="Aumenta" disabled>+</button>
@@ -304,6 +315,7 @@
                data-variants='{{ ti.item.variants | map("get_variant_modal_data", ti, tl.id) | list | tojson }}'
                title="{{ luggage_labels[tl.id] }} — clic su + o − per scegliere il modello">
             <span class="qty-label">{{ luggage_labels[tl.id] }}</span>
+            <span class="qty-icon">{{ row_icon('lug-' ~ luggage_icons[tl.id]) }}</span>
             <button type="button" class="variant-modal-trigger" aria-label="Diminuisci">−</button>
             <input type="number" inputmode="numeric" value="{{ ti.qty_for_luggage(tl.id) }}" readonly tabindex="-1">
             <button type="button" class="variant-modal-trigger" aria-label="Aumenta">+</button>
@@ -314,6 +326,7 @@
           <div class="qty-stepper {{ 'has-mismatch' if ti.has_luggage_mismatch(tl.id) }}" data-trip-item-id="{{ ti.id }}" data-trip-luggage-id="{{ tl.id }}"
                title="{{ tl.luggage.display_name }}{{ (' — attenzione: ' ~ ti.display_name ~ ' ' ~ ti.item.mismatch_hint) if ti.has_luggage_mismatch(tl.id) else '' }}">
             <span class="qty-label">{{ luggage_labels[tl.id] }}</span>
+            <span class="qty-icon">{{ row_icon('lug-' ~ luggage_icons[tl.id]) }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.qty_for_luggage(tl.id) }}" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
@@ -324,6 +337,7 @@
 
           <div class="qty-stepper qty-stepper--worn" data-trip-item-id="{{ ti.id }}" title="Quante unità le indossi direttamente (non vanno in valigia)">
             <span class="qty-label">{{ row_icon('user', 'icon-11') }}</span>
+            <span class="qty-icon">{{ row_icon('user') }}</span>
             <button type="button" data-step="-1" aria-label="Diminuisci" {{ 'disabled' if frozen }}>−</button>
             <input type="number" inputmode="numeric" min="0" max="999" value="{{ ti.indossato_qty }}" {{ 'disabled' if frozen }}>
             <button type="button" data-step="1" aria-label="Aumenta" {{ 'disabled' if frozen }}>+</button>
