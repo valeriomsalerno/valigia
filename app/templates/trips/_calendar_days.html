@@ -54,6 +54,16 @@
 {# "Ogni giorno" (v3.34.0): boxer, calzini e simili si spuntano una volta
    e vanno in tutti i giorni in un tocco, invece di aprire la tendina di
    ogni giorno. Aperto finché nessuno degli oggetti spuntati è nei giorni. #}
+{% macro every_day_row(r) %}
+<label class="calendar-everyday-row">
+  <input type="hidden" name="shown_ids" value="{{ r.trip_item.id }}">
+  <input type="checkbox" name="trip_item_ids" value="{{ r.trip_item.id }}" {{ 'checked' if r.checked }}>
+  <span class="calendar-everyday-name">{{ r.trip_item.display_name }}</span>
+  <small class="calendar-everyday-count {{ 'is-short' if r.packed < r.n_days }}" title="Giorni in cui c'è già · unità in valigia">
+    {{ r.covered }}/{{ r.n_days }} giorni · {{ r.packed }} in valigia
+  </small>
+</label>
+{% endmacro %}
 {% if every_day_rows %}
 {% set chosen_rows = every_day_rows | selectattr('checked') | list %}
 <details class="card calendar-everyday" {{ 'open' if not (chosen_rows | selectattr('covered') | list) }} data-calendar-everyday>
@@ -64,18 +74,21 @@
   <form method="post" action="{{ url_for('trips.calendar_every_day', trip_id=trip.id) }}" data-calendar-ajax-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="hint">Spunta e premi "Metti in tutti i giorni": un'unità per giorno finché ne hai in valigia, alternando i modelli. La scelta resta per i prossimi viaggi.</p>
-    <div class="calendar-everyday-list">
-      {% for r in every_day_rows %}
-      <label class="calendar-everyday-row">
-        <input type="hidden" name="shown_ids" value="{{ r.trip_item.id }}">
-        <input type="checkbox" name="trip_item_ids" value="{{ r.trip_item.id }}" {{ 'checked' if r.checked }}>
-        <span class="calendar-everyday-name">{{ r.trip_item.display_name }}</span>
-        <small class="calendar-everyday-count {{ 'is-short' if r.packed < r.n_days }}" title="Giorni in cui c'è già · unità in valigia">
-          {{ r.covered }}/{{ r.n_days }} giorni · {{ r.packed }} in valigia
-        </small>
-      </label>
-      {% endfor %}
-    </div>
+    {% set clothes_rows = every_day_rows | selectattr('is_clothing') | list %}
+    {% set other_rows = every_day_rows | rejectattr('is_clothing') | list %}
+    {% if clothes_rows %}
+    <div class="calendar-everyday-list">{% for r in clothes_rows %}{{ every_day_row(r) }}{% endfor %}</div>
+    {% else %}
+    <p class="hint">Nessun vestito in valigia (i vestiti sono gli oggetti delle categorie segnate come tali).</p>
+    {% endif %}
+    {% if other_rows %}
+    {# Gli altri oggetti a scelta, in una tendina chiusa: aperta solo se
+       dentro c'è già qualcosa di spuntato, così non resta nascosto. #}
+    <details class="calendar-other-objects calendar-everyday-other" {{ 'open' if other_rows | selectattr('checked') | list }}>
+      <summary>Altri oggetti (non vestiti) — {{ other_rows | length }}</summary>
+      <div class="calendar-everyday-list">{% for r in other_rows %}{{ every_day_row(r) }}{% endfor %}</div>
+    </details>
+    {% endif %}
     <div class="calendar-everyday-actions">
       <button type="submit" name="azione" value="metti" class="btn btn-brass btn-sm"><i data-lucide="calendar-check" class="icon"></i> Metti in tutti i giorni</button>
       <button type="submit" name="azione" value="togli" class="btn btn-ghost btn-sm">Togli dai giorni</button>

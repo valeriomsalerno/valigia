@@ -22,6 +22,12 @@ def _setup(app, days=4, boxer_units=(1, 1, 1), socks=2):
     with app.app_context():
         admin = User.query.filter_by(username="admin").first()
         cat = Category.query.filter_by(owner_id=admin.id).first()
+        cat.is_clothing = True
+        altro = Category(owner_id=admin.id, name="Bagno prova", is_clothing=False)
+        db.session.add(altro)
+        db.session.flush()
+        spazzolino = Item(owner_id=admin.id, name="Spazzolino", category_id=altro.id, quantity_rule=QuantityRule.PER_DAY)
+        db.session.add(spazzolino)
         boxer = Item(owner_id=admin.id, name="Boxer", category_id=cat.id, quantity_rule=QuantityRule.PER_DAY)
         calzini = Item(owner_id=admin.id, name="Calzini", category_id=cat.id, quantity_rule=QuantityRule.PER_DAY)
         giacca = Item(owner_id=admin.id, name="Giacca", category_id=cat.id, quantity_rule=QuantityRule.MANUAL)
@@ -38,12 +44,12 @@ def _setup(app, days=4, boxer_units=(1, 1, 1), socks=2):
         for v, n in zip(variants, boxer_units):
             db.session.add(TripItemVariantQty(trip_item_id=ti_boxer.id, item_variant_id=v.id,
                                               trip_luggage_id=cabina.id, quantity=n))
-        for item, n in ((calzini, socks), (giacca, 1)):
+        for item, n in ((calzini, socks), (giacca, 1), (spazzolino, 1)):
             ti = TripItem.query.filter_by(trip_id=trip.id, item_id=item.id).one()
             next(q for q in ti.quantities if q.trip_luggage_id == cabina.id).quantity = n
         db.session.commit()
         ids = {name: TripItem.query.filter_by(trip_id=trip.id, item_id=it.id).one().id
-               for name, it in (("boxer", boxer), ("calzini", calzini), ("giacca", giacca))}
+               for name, it in (("boxer", boxer), ("calzini", calzini), ("giacca", giacca), ("spazzolino", spazzolino))}
         return trip.id, ids, [v.id for v in variants]
 
 
@@ -169,3 +175,26 @@ def test_calendar_notice_is_green_when_everything_went_in(app):
     refused = client.post(f"/viaggi/{trip_id}/calendario/assegna", data={"options": [str(ids["giacca"]), str(ids["calzini"])], "day": day},
                           headers=ajax).data.decode()
     assert 'data-calendar-toast data-kind="error"' in refused
+
+
+
+def test_every_day_shows_clothes_and_keeps_other_items_optional(app):
+    """v3.34.1: "di default ci vanno i vestiti", "lascia scegliere a me se aggiungere altro"."""
+    trip_id, ids, _ = _setup(app)
+    client = _client(app)
+    card = client.get(f"/viaggi/{trip_id}/calendario").data.decode().split("data-calendar-everyday")[1].split('class="calendar-everyday-actions"')[0]
+    clothes, other = card.split("calendar-everyday-other")
+    assert "Boxer" in clothes and "Spazzolino" not in clothes
+    # Lo spazzolino è "Per giorno" ma non è un vestito: nella tendina chiusa, non spuntato.
+    assert "Spazzolino" in other and f'value="{ids["spazzolino"]}" >' in other
+    assert 'calendar-everyday-other" >' in card            # tendina chiusa
+    # Scelto a mano, va nei giorni e la volta dopo la tendina è aperta.
+    client.post(f"/viaggi/{trip_id}/calendario/ogni-giorno", data={
+        "azione": "metti", "trip_item_ids": [ids["boxer"], ids["spazzolino"]],
+        "shown_ids": [ids["boxer"], ids["calzini"], ids["giacca"], ids["spazzolino"]],
+    })
+    with app.app_context():
+        assert TripItemDayAssignment.query.filter_by(trip_item_id=ids["spazzolino"]).count() == 1
+        assert Item.query.filter_by(name="Spazzolino").one().every_day is True
+    card = client.get(f"/viaggi/{trip_id}/calendario").data.decode().split("data-calendar-everyday")[1]
+    assert 'calendar-everyday-other" open' in card and f'value="{ids["spazzolino"]}" checked' in card

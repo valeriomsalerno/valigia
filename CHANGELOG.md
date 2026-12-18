@@ -8,28 +8,12 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.34.0 — 18 dicembre 2026 — Ogni giorno
+## v3.34.1 — 18 dicembre 2026 — Ogni giorno: prima i vestiti
 
-Il database riceve una colonna nuova, aggiunta da sola all'avvio. Per
-tornare indietro: etichetta `stabile-3.33.0`.
+Nessuna modifica al database. Per tornare indietro: etichetta
+`stabile-3.34.0`.
 
-### "Ogni giorno" nel Calendario
-
-In cima al Calendario c'è un riquadro dove spunti quello che metti
-tutti i giorni (boxer, calzini…). Con "Metti in tutti i giorni" ogni
-oggetto va in ogni giorno, finché ne hai in valigia. Se ha più modelli
-si alternano: cinque boxer diversi, uno al giorno. I giorni che restano
-scoperti sono indicati nell'avviso. "Togli dai giorni" li toglie tutti
-insieme.
-
-La scelta resta per i viaggi seguenti. La prima volta sono già spuntati
-gli oggetti con quantità "Per giorno".
-
-Gli avvisi del Calendario sono verdi quando tutto è andato bene (prima
-erano sempre rossi).
-
-### Date che non escono dal riquadro
-
-Su iPhone le date di partenza e ritorno uscivano dal riquadro. Ora
-restano dentro, e se lo schermo è troppo stretto vanno una sotto
-l'altra.
+Nel riquadro "Ogni giorno" del Calendario si vedono solo i vestiti.
+Gli altri oggetti in valigia sono in una tendina chiusa, "Altri oggetti
+(non vestiti)", come nei giorni: li aggiungi se vuoi. Se ne hai già
+spuntato uno, la tendina si apre da sola.

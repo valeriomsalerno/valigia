@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.34.0** (rilasciata 18 dicembre 2026). Changelog
+**Versione corrente: v3.34.1** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,21 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.73. "Ogni giorno": vestiti in vista, il resto a scelta (v3.34.1)
+
+Ritorno indietro: `stabile-3.34.0`. Nessuna migrazione.
+
+Segnalato: "in calendario ci vanno solo i vestiti … magari lascia
+scegliere a me se aggiungere altro, ma di default ci vanno i vestiti".
+La 3.34.0 elencava tutto ciò che è in valigia nella stessa lista. Ora
+`_every_day_rows` segna `is_clothing` (`_is_clothing`: categoria con
+`is_clothing`). I vestiti stanno in vista; gli altri oggetti sono in
+una tendina "Altri oggetti (non vestiti)", chiusa a meno che dentro ci
+sia già qualcosa di spuntato, come nei giorni. La proposta iniziale (in
+mancanza di scelte salvate) spunta solo i vestiti a regola "Per
+giorno": uno spazzolino "Per giorno" non resta spuntato in una tendina
+chiusa. Il percorso accetta ancora qualunque oggetto tuo.
 
 ## 4.72. "Ogni giorno" nel Calendario, date su iPhone (v3.34.0)
 
