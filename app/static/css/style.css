@@ -1301,7 +1301,7 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
     grid-template-columns: repeat(var(--qty-cols), minmax(0, 1fr));
     gap: 6px;
     position: sticky;
-    top: 0;
+    top: env(safe-area-inset-top);
     z-index: 4;
     padding: 6px 13px 5px 11px;
     background: var(--ivory);
