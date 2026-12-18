@@ -999,11 +999,19 @@ def _build_calendar_days(trip, user):
     return days, bool(options)
 
 
+def _is_clothing(ti):
+    """Riga di un vestito ancora nel catalogo: in vista nel riquadro "Ogni giorno" (gli altri in una tendina)."""
+    return ti.item is not None and ti.item.category is not None and ti.item.category.is_clothing
+
+
 def _every_day_rows(trip, user):
     """
     Righe del riquadro "Ogni giorno" del Calendario: una per oggetto
     impacchettato (non per modello: si spunta "Boxer", e i modelli si
-    alternano sui giorni). `checked` viene da Item.every_day; finché non
+    alternano sui giorni). `is_clothing` separa i vestiti, in vista, dagli
+    altri oggetti, in una tendina chiusa — come nei giorni (v3.34.1,
+    richiesta: "di default ci vanno i vestiti", ma "lascia scegliere a me
+    se aggiungere altro"; la 3.34.0 li mescolava, spazzolino compreso). `checked` viene da Item.every_day; finché non
     se n'è spuntato nessuno si propongono gli oggetti a regola "Per
     giorno", pensati per un'unità al giorno.
     """
@@ -1014,7 +1022,7 @@ def _every_day_rows(trip, user):
         if not options:
             continue
         rows.append({
-            "trip_item": ti, "n_days": n_days,
+            "trip_item": ti, "n_days": n_days, "is_clothing": _is_clothing(ti),
             "packed": sum(o["packed_qty"] for o in options),
             "covered": len({a.day for a in ti.day_assignments}),
         })
@@ -1022,7 +1030,9 @@ def _every_day_rows(trip, user):
     ever_chosen = Item.query.filter_by(owner_id=user.id, every_day=True).first() is not None
     for r in rows:
         item = r["trip_item"].item
-        r["checked"] = item.every_day if ever_chosen else item.quantity_rule == QuantityRule.PER_DAY
+        # Proposta iniziale solo tra i vestiti: uno spazzolino "Per giorno"
+        # non va spuntato da solo in una tendina chiusa.
+        r["checked"] = item.every_day if ever_chosen else (r["is_clothing"] and item.quantity_rule == QuantityRule.PER_DAY)
     return rows
 
 
