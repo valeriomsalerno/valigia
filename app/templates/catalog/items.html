@@ -3,43 +3,41 @@
 {% block title %}Oggetti — {{ app_name }}{% endblock %}
 {% block content %}
 
-<div class="page-header">
-  <div>
-    <h1>Catalogo oggetti</h1>
-    <p>Gli oggetti definiti qui compaiono automaticamente in tutti i viaggi.</p>
+{# Archiviati, Modifica tabella e Importa nel menu "⋯" (v3.33.0): prima
+   occupavano un riquadro intero sopra le categorie. #}
+<div class="page-header page-header--row">
+  <h1>{{ 'Archiviati' if show_archived else 'Catalogo' }}</h1>
+  <div class="page-header-actions">
+    <a href="{{ url_for('catalog.new_item') }}" class="btn btn-brass btn-sm">
+      <i data-lucide="plus" class="icon"></i> Nuovo oggetto
+    </a>
+    <div class="dropdown" data-dropdown>
+      <button type="button" class="dropdown-toggle page-more-toggle" data-dropdown-toggle aria-label="Altre azioni del catalogo" title="Altre azioni">
+        <i data-lucide="ellipsis" class="icon"></i>
+      </button>
+      <div class="dropdown-menu dropdown-menu--right" data-dropdown-menu>
+        {% if show_archived %}
+        <a href="{{ url_for('catalog.items') }}"><i data-lucide="box" class="icon"></i> Catalogo attivo</a>
+        {% else %}
+        <a href="{{ url_for('catalog.items', archiviati=1) }}"><i data-lucide="archive" class="icon"></i> Vedi archiviati</a>
+        {% endif %}
+        {% if current_user.catalog_column_style != 'icons' %}
+        <button type="button" data-column-edit-toggle
+                data-column-style="{{ current_user.catalog_column_style }}"
+                title="Regola a mano la larghezza delle colonne">
+          <i data-lucide="columns-3" class="icon"></i> Modifica tabella
+        </button>
+        {% endif %}
+        <form method="post" action="{{ url_for('catalog.import_base') }}" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" title="Aggiunge al tuo catalogo gli oggetti del catalogo di base che non hai ancora">
+            <i data-lucide="download" class="icon"></i> Importa catalogo di base
+          </button>
+        </form>
+      </div>
+    </div>
   </div>
-  <a href="{{ url_for('catalog.new_item') }}" class="btn btn-brass">
-    <i data-lucide="plus" class="icon"></i> Nuovo oggetto
-  </a>
 </div>
-
-<div class="toolbar">
-  {% if show_archived %}
-  <a href="{{ url_for('catalog.items') }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="box" class="icon"></i> Vedi catalogo attivo
-  </a>
-  {% else %}
-  <a href="{{ url_for('catalog.items', archiviati=1) }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="archive" class="icon"></i> Vedi archiviati
-  </a>
-  {% endif %}
-
-  {% if current_user.catalog_column_style != 'icons' %}
-  <button type="button" class="btn btn-ghost btn-sm" data-column-edit-toggle
-          data-column-style="{{ current_user.catalog_column_style }}"
-          title="Regola a mano la larghezza delle colonne">
-    <i data-lucide="columns-3" class="icon"></i> Modifica tabella
-  </button>
-  {% endif %}
-
-  <form method="post" action="{{ url_for('catalog.import_base') }}" style="margin-left:auto;">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="btn btn-ghost btn-sm" title="Aggiunge al tuo catalogo gli oggetti del catalogo di base che non hai ancora">
-      <i data-lucide="download" class="icon"></i> Importa catalogo di base
-    </button>
-  </form>
-
-  </div>
 {% if current_user.is_admin and has_custom_base %}
 <p class="hint" style="margin-top:6px;">Il catalogo di base è attualmente personalizzato. <a href="{{ url_for('settings.public_catalog') }}">Gestiscilo dalle impostazioni</a>.</p>
 {% endif %}

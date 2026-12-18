@@ -74,12 +74,6 @@
       </button>
 
       <nav class="topnav" data-topnav>
-        {% macro nav_home() %}
-        <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if request.endpoint == 'dashboard.index' }}">
-          <i data-lucide="layout-grid" class="icon"></i> Home
-        </a>
-        {% endmacro %}
-
         {% macro nav_catalogo() %}
         <div class="dropdown" data-dropdown>
           <button type="button" class="dropdown-toggle" data-dropdown-toggle>
@@ -100,7 +94,10 @@
         {% endmacro %}
 
         {% macro nav_viaggi() %}
-        <a href="{{ url_for('trips.list_trips') }}" class="{{ 'active' if request.endpoint and request.endpoint.startswith('trips.') }}">
+        {# "Viaggi" è la Home (v3.33.0): prima Home, Viaggi e Prossimo viaggio
+           erano tre voci per la stessa lista. Resta "Prossimo viaggio", il
+           salto diretto alla lista da preparare. #}
+        <a href="{{ url_for('dashboard.index') }}" class="{{ 'active' if request.endpoint in ('dashboard.index', 'trips.list_trips') }}">
           <i data-lucide="plane" class="icon"></i> Viaggi
         </a>
         {% if nav_nearest_trip %}
@@ -118,8 +115,7 @@
         {% endmacro %}
 
         {% set nav_macros = {
-          "home": nav_home, "catalogo": nav_catalogo, "viaggi": nav_viaggi,
-          "spesa": nav_spesa,
+          "catalogo": nav_catalogo, "viaggi": nav_viaggi, "spesa": nav_spesa,
         } %}
         {% for key in current_user.nav_order if key != "impostazioni" %}
           {{ nav_macros[key]() }}
@@ -138,9 +134,16 @@
           <i data-lucide="user-round" class="icon"></i> <span class="user-name-label">{{ current_user.display_name }}</span>
         </button>
         <div class="dropdown-menu" data-dropdown-menu>
-          <a href="{{ url_for('users.edit_user', user_id=current_user.id) }}"><i data-lucide="user-cog" class="icon"></i> Profilo</a>
+          <a href="{{ url_for('users.edit_user', user_id=current_user.id) }}"><i data-lucide="user-cog" class="icon"></i> Il tuo account</a>
 
           <a href="{{ url_for('settings.index') }}"><i data-lucide="settings" class="icon"></i> Impostazioni</a>
+
+          {# Era un pulsante in cima alla Home, che sul telefono usciva dallo
+             schermo. L'esito si legge qui sotto e in un avviso (app.js). #}
+          <button type="button" data-prepare-offline-btn title="Salva i tuoi viaggi e le pagine principali per consultarli e modificarli anche senza connessione">
+            <i data-lucide="cloud-download" class="icon"></i> Prepara per l'uso offline
+          </button>
+          <span class="dropdown-status" data-prepare-offline-status></span>
 
           {# Un form (POST + token CSRF), non un link: vedi auth/routes.py::logout
              e static/js/app.js::initLogout, che prima dell'invio svuota le

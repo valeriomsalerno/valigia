@@ -13,7 +13,7 @@ from flask_login import login_required, current_user
 
 from app.extensions import db
 from app.models import User, UserRole
-from app.forms import NewUserForm, EditUserForm
+from app.forms import NewUserForm, EditUserForm, ChangePasswordForm
 from app.access import admin_required
 from app.utils import provision_new_user_defaults
 
@@ -81,10 +81,15 @@ def edit_user(user_id):
             user.full_name = (form.full_name.data or "").strip()
             db.session.commit()
             flash("Profilo aggiornato.", "success")
-            return redirect(url_for("users.list_users") if current_user.is_admin and user_id != current_user.id
-                             else url_for("dashboard.index"))
+            return redirect(url_for("users.edit_user", user_id=user.id))
 
-    return render_template("users/edit.html", form=form, edited_user=user)
+    # Per sé stessi la pagina è "Il tuo account": c'è anche il cambio
+    # password, che si invia a auth.change_password.
+    is_self = user.id == current_user.id
+    return render_template(
+        "users/edit.html", form=form, edited_user=user, is_self=is_self,
+        pw_form=ChangePasswordForm() if is_self else None,
+    )
 
 
 @users_bp.route("/<int:user_id>/attiva-disattiva", methods=["POST"])
@@ -94,12 +99,12 @@ def toggle_active(user_id):
     user = User.query.get_or_404(user_id)
     if user.id == current_user.id:
         flash("Non puoi disattivare te stesso.", "error")
-        return redirect(url_for("users.list_users"))
+        return redirect(url_for("users.edit_user", user_id=user.id))
 
     user.active = not user.active
     db.session.commit()
     flash(f'Utente "{user.username}" {"riattivato" if user.active else "disattivato"}.', "success")
-    return redirect(url_for("users.list_users"))
+    return redirect(url_for("users.edit_user", user_id=user.id))
 
 
 @users_bp.route("/<int:user_id>/disattiva-due-passaggi", methods=["POST"])
@@ -111,7 +116,7 @@ def reset_two_factor(user_id):
     user.disable_two_factor()
     db.session.commit()
     flash(f'Verifica in due passaggi disattivata per "{user.username}".', "success")
-    return redirect(url_for("users.list_users"))
+    return redirect(url_for("users.edit_user", user_id=user.id))
 
 
 @users_bp.route("/<int:user_id>/reset-password", methods=["POST"])
@@ -123,7 +128,7 @@ def reset_password(user_id):
     min_length = current_app.config["PASSWORD_MIN_LENGTH"]
     if len(new_password) < min_length:
         flash(f"La nuova password deve avere almeno {min_length} caratteri.", "error")
-        return redirect(url_for("users.list_users"))
+        return redirect(url_for("users.edit_user", user_id=user.id))
 
     user.set_password(new_password)
     user.must_change_password = True
@@ -133,4 +138,4 @@ def reset_password(user_id):
     user.last_failed_login_at = None
     db.session.commit()
     flash(f'Password di "{user.username}" reimpostata: dovrà cambiarla al prossimo accesso.', "success")
-    return redirect(url_for("users.list_users"))
+    return redirect(url_for("users.edit_user", user_id=user.id))

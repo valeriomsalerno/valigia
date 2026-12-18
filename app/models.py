@@ -166,7 +166,9 @@ class User(UserMixin, db.Model):
     # vengono semplicemente accodate alla fine, non perse.
     nav_order_json = db.Column(db.Text, nullable=True)
 
-    DEFAULT_NAV_ORDER = ["home", "catalogo", "viaggi", "spesa"]
+    # "home" non c'è più (v3.33.0): Viaggi è la Home. Un ordine salvato che
+    # la contiene la perde da solo (_ordered scarta le chiavi sconosciute).
+    DEFAULT_NAV_ORDER = ["viaggi", "catalogo", "spesa"]
     DEFAULT_CATALOG_SUBMENU_ORDER = ["oggetti", "categorie", "valigie"]
 
     def _ordered(self, key: str, default: list) -> list:

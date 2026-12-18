@@ -59,14 +59,15 @@ def test_stessa_barra_delle_sezioni_in_tutte_le_pagine_del_viaggio(app):
     assert 'data-main-tab-btn="valigia"' in nav and 'data-main-tab-btn="spesa"' in nav
     assert html.count("data-main-tabs") == 1
     menu = _trip_menu(html)
-    assert "Modifica viaggio" in menu and "Condividi" in menu and "Ricalcola" in menu and "Nuovo oggetto" in menu
+    assert "Ricalcola" in menu and "Nuovo oggetto" in menu
     assert f"da_viaggio={trip_id}" in menu
+    # v3.33.0: Modifica, Condividi e Valigie sono la pagina "Impostazioni" (una scheda).
+    assert "Modifica viaggio" not in menu and "Condividi" not in menu
+    assert f'href="/viaggi/{trip_id}/modifica"' in nav and "Impostazioni" in nav
 
     pages = {
         f"/viaggi/{trip_id}/calendario": f'class="main-tab active" href="/viaggi/{trip_id}/calendario"',
-        f"/viaggi/{trip_id}/valigie": f'class="main-tab active" href="/viaggi/{trip_id}/valigie"',
-        f"/viaggi/{trip_id}/condividi": "trip-nav-more-toggle active",
-        f"/viaggi/{trip_id}/modifica": "trip-nav-more-toggle active",
+        f"/viaggi/{trip_id}/modifica": f'class="main-tab active" href="/viaggi/{trip_id}/modifica"',
     }
     for url, active_marker in pages.items():
         html = client.get(url).data.decode("utf-8")
@@ -75,8 +76,12 @@ def test_stessa_barra_delle_sezioni_in_tutte_le_pagine_del_viaggio(app):
         nav = _trip_nav(html)
         assert f'href="/viaggi/{trip_id}#spesa"' in nav and f'href="/viaggi/{trip_id}"' in nav
         assert "Kyoto" in html.split('class="trip-nav-title"')[1].split("</a>")[0]
-    # Il modulo "Nuovo viaggio" (stessa pagina) non ha la barra.
+    # Il modulo "Nuovo viaggio" non ha la barra.
     assert "trip-nav" not in client.get("/viaggi/nuovo").data.decode("utf-8")
+    # I vecchi indirizzi portano alla sezione giusta della pagina del viaggio.
+    for old, anchor in (("valigie", "valigie"), ("condividi", "condividi")):
+        resp = client.get(f"/viaggi/{trip_id}/{old}")
+        assert resp.status_code == 302 and resp.headers["Location"].endswith(f"/viaggi/{trip_id}/modifica#{anchor}")
 
 
 def test_chi_e_ospite_non_vede_modifica_e_condividi(app):
@@ -89,9 +94,15 @@ def test_chi_e_ospite_non_vede_modifica_e_condividi(app):
     with app.app_context():
         db.session.add(TripShare(trip_id=trip_id, user_id=_make_user("ospite")))
         db.session.commit()
-    menu = _trip_menu(_login(app, "ospite").get(f"/viaggi/{trip_id}").data.decode("utf-8"))
-    assert "Modifica viaggio" not in menu and "Condividi" not in menu
+    guest = _login(app, "ospite")
+    menu = _trip_menu(guest.get(f"/viaggi/{trip_id}").data.decode("utf-8"))
     assert "Ricalcola" in menu
+    # La pagina del viaggio si apre (le sue valigie), ma meta, date,
+    # condivisione ed eliminazione restano del proprietario.
+    html = guest.get(f"/viaggi/{trip_id}/modifica").data.decode("utf-8")
+    assert 'id="valigie"' in html and "Viaggio di admin" in html
+    assert 'id="trip-form"' not in html and 'id="condividi"' not in html and "Elimina il viaggio" not in html
+    assert guest.post(f"/viaggi/{trip_id}/modifica", data={"destination": "Altrove"}).status_code == 403
 
 
 def test_viaggio_concluso_niente_ricalcola_ne_nuovo_oggetto(app):
@@ -101,7 +112,8 @@ def test_viaggio_concluso_niente_ricalcola_ne_nuovo_oggetto(app):
     client.get("/")  # il congelamento scatta alla prima pagina
     menu = _trip_menu(client.get(f"/viaggi/{trip_id}").data.decode("utf-8"))
     assert "Ricalcola" not in menu and "Nuovo oggetto" not in menu
-    assert "Modifica viaggio" in menu
+    nav = _trip_nav(client.get(f"/viaggi/{trip_id}").data.decode("utf-8"))
+    assert f'href="/viaggi/{trip_id}/modifica"' in nav      # le date si spostano da lì
 
 
 def test_conteggio_spesa_anche_fuori_dal_viaggio(app):
@@ -181,17 +193,22 @@ def test_impostazioni_in_una_pagina(app):
     client = app.test_client()
     _login_admin(client)
     html = client.get("/impostazioni/").data.decode("utf-8")
-    for href in ("/account/password", "/account/due-passaggi", "/impostazioni/catalogo", "/impostazioni/menu",
-                 "/utenti/", "/backup/", "/impostazioni/statistiche"):
+    # v3.33.0: account e aspetto sono una pagina ciascuno.
+    for href in ("/utenti/1/modifica", "/impostazioni/catalogo", "/utenti/", "/backup/", "/impostazioni/statistiche"):
         assert f'href="{href}' in html, href
+    assert 'href="/impostazioni/menu"' not in html and 'href="/account/password"' not in html
+    account = client.get("/utenti/1/modifica").data.decode("utf-8")
+    assert 'action="/account/password"' in account and 'href="/account/due-passaggi"' in account
+    assert "Il tuo account" in account
     menu = client.get("/").data.decode("utf-8").split('class="dropdown user-menu"')[1].split("</form>")[0]
     assert 'href="/impostazioni/"' in menu and "data-submenu" not in menu
 
     with app.app_context():
         _make_user("familiare")
-    html = _login(app, "familiare").get("/impostazioni/").data.decode("utf-8")
+    familiare = _login(app, "familiare")
+    html = familiare.get("/impostazioni/").data.decode("utf-8")
     assert "Amministrazione" not in html and 'href="/utenti/"' not in html
-    assert 'href="/account/due-passaggi"' in html
+    assert "Il tuo account" in html
 
 
 # ---------------------------------------------------------------------------

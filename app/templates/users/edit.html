@@ -1,36 +1,112 @@
 {% extends "base.html" %}
-{% block title %}Profilo — {{ app_name }}{% endblock %}
+{% block title %}{{ 'Il tuo account' if is_self else 'Utente ' ~ edited_user.display_name }} — {{ app_name }}{% endblock %}
+{#
+  Una pagina per persona (v3.33.0).
+  - Per te: "Il tuo account" con profilo, password e verifica in due
+    passaggi (prima tre pagine distinte dalle Impostazioni).
+  - Per l'amministratore che apre un altro utente: profilo e accesso
+    (reimposta password, verifica in due passaggi, disattiva), che prima
+    stavano in ogni riga dell'elenco con un campo password in linea.
+#}
 {% block content %}
 
-<div class="page-header">
-  <div>
-    <h1>{{ 'Il tuo profilo' if edited_user.id == current_user.id else 'Profilo di ' + edited_user.display_name }}</h1>
-    <p>Nome e cognome sono facoltativi e servono solo per come vieni mostrato nell'app. Il nickname è quello che usi per accedere.</p>
-  </div>
-  <a href="{{ url_for('users.list_users') if current_user.is_admin else url_for('dashboard.index') }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="arrow-left" class="icon"></i> Indietro
-  </a>
+<div class="page-header page-header--compact">
+  <a href="{{ url_for('settings.index') if is_self else url_for('users.list_users') }}" class="btn btn-ghost btn-sm"
+     aria-label="{{ 'Impostazioni' if is_self else 'Utenti' }}"><i data-lucide="arrow-left" class="icon"></i></a>
+  <h1>{{ 'Il tuo account' if is_self else edited_user.display_name }}</h1>
 </div>
 
-<div class="card" style="max-width:480px;">
+<div class="settings-stack">
+
+<section class="card settings-section" id="profilo">
+  <h2 class="settings-section-title">Profilo</h2>
   <form method="post" novalidate>
     {{ form.hidden_tag() }}
     <div class="form-grid">
       <div class="form-row">
         {{ form.full_name.label }}
-        {{ form.full_name(autofocus=true, placeholder="Es. Maria Rossi") }}
+        {{ form.full_name(placeholder="Es. Maria Rossi", autocomplete="name") }}
       </div>
       <div class="form-row">
         {{ form.username.label }}
-        {{ form.username(autocapitalize="none", autocorrect="off", spellcheck="false") }}
-        <p class="hint">Usato per accedere: se lo cambi, ricordatelo per il prossimo login.</p>
+        {{ form.username(autocapitalize="none", autocorrect="off", spellcheck="false", autocomplete="username") }}
+        {% if is_self %}<p class="hint">Serve per accedere: se lo cambi, ricordalo.</p>{% endif %}
         {% for e in form.username.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
       </div>
     </div>
-    <div class="flex gap-sm" style="margin-top:20px;">
-      {{ form.submit(class_="btn btn-primary") }}
-      <a href="{{ url_for('users.list_users') if current_user.is_admin else url_for('dashboard.index') }}" class="btn btn-ghost">Annulla</a>
-    </div>
+    {{ form.submit(class_="btn btn-primary", style="margin-top:14px;") }}
   </form>
+</section>
+
+{% if is_self %}
+<section class="card settings-section" id="password">
+  <h2 class="settings-section-title">Password</h2>
+  <form method="post" action="{{ url_for('auth.change_password') }}" novalidate>
+    {{ pw_form.hidden_tag() }}
+    <div class="form-grid">
+      <div class="form-row">
+        {{ pw_form.current_password.label }}
+        {{ pw_form.current_password(autocomplete="current-password") }}
+      </div>
+      <div class="two-col two-col--keep">
+        <div class="form-row">
+          {{ pw_form.new_password.label(text="Nuova") }}
+          {{ pw_form.new_password(autocomplete="new-password", minlength=password_min_length) }}
+        </div>
+        <div class="form-row">
+          {{ pw_form.confirm_password.label(text="Ripeti la nuova") }}
+          {{ pw_form.confirm_password(autocomplete="new-password") }}
+        </div>
+      </div>
+      <p class="hint">Almeno {{ password_min_length }} caratteri, diversa da quella attuale.</p>
+    </div>
+    {{ pw_form.submit(class_="btn btn-ghost", value="Cambia password") }}
+  </form>
+</section>
+
+<section class="card settings-section" id="due-passaggi">
+  <h2 class="settings-section-title">Verifica in due passaggi
+    <span class="status-pill status-pill--{{ 'verde' if edited_user.totp_enabled else 'grigio' }}">{{ 'attiva' if edited_user.totp_enabled else 'non attiva' }}</span>
+  </h2>
+  <p class="text-sm text-muted">Oltre alla password, un codice dal telefono.</p>
+  <a href="{{ url_for('auth.two_factor') }}" class="btn btn-ghost btn-sm" style="margin-top:10px;">
+    <i data-lucide="shield-check" class="icon"></i> {{ 'Gestisci' if edited_user.totp_enabled else 'Attiva' }}
+  </a>
+</section>
+
+{% else %}
+<section class="card settings-section" id="accesso">
+  <h2 class="settings-section-title">Accesso
+    {% if edited_user.active %}<span class="status-pill status-pill--verde">Attivo</span>
+    {% else %}<span class="status-pill status-pill--grigio">Disattivato</span>{% endif %}
+    {% if edited_user.must_change_password %}<span class="status-pill status-pill--giallo">Password da cambiare</span>{% endif %}
+  </h2>
+  <form method="post" action="{{ url_for('users.reset_password', user_id=edited_user.id) }}" class="settings-inline"
+        onsubmit="return confirm({{ ('Reimpostare la password di ' ~ edited_user.username ~ '?') | tojson | forceescape }});">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="new_password" placeholder="Nuova password (min. {{ password_min_length }})" required
+           minlength="{{ password_min_length }}" autocomplete="off" aria-label="Nuova password">
+    <button type="submit" class="btn btn-ghost btn-sm"><i data-lucide="key-round" class="icon"></i> Reimposta</button>
+  </form>
+  <p class="hint">Dovrà cambiarla al primo accesso; sblocca anche i tentativi falliti.</p>
+  <div class="settings-actions">
+    {% if edited_user.totp_enabled %}
+    <form method="post" action="{{ url_for('users.reset_two_factor', user_id=edited_user.id) }}"
+          onsubmit="return confirm({{ ('Disattivare la verifica in due passaggi di ' ~ edited_user.username ~ '? Serve solo se ha perso telefono e codici di riserva.') | tojson | forceescape }});">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-ghost btn-sm"><i data-lucide="shield-off" class="icon"></i> Disattiva i due passaggi</button>
+    </form>
+    {% endif %}
+    <form method="post" action="{{ url_for('users.toggle_active', user_id=edited_user.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-ghost btn-sm {{ 'btn-danger-text' if edited_user.active }}">
+        {% if edited_user.active %}<i data-lucide="user-x" class="icon"></i> Disattiva l'utente
+        {% else %}<i data-lucide="user-check" class="icon"></i> Riattiva l'utente{% endif %}
+      </button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
 </div>
 {% endblock %}

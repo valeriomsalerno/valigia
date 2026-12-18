@@ -2,14 +2,9 @@
 {% block title %}Nuovo utente — {{ app_name }}{% endblock %}
 {% block content %}
 
-<div class="page-header">
-  <div>
-    <h1>Nuovo utente</h1>
-    <p>Riceverà subito il proprio catalogo personale, precaricato dal catalogo di base.</p>
-  </div>
-  <a href="{{ url_for('users.list_users') }}" class="btn btn-ghost btn-sm">
-    <i data-lucide="arrow-left" class="icon"></i> Utenti
-  </a>
+<div class="page-header page-header--compact">
+  <a href="{{ url_for('users.list_users') }}" class="btn btn-ghost btn-sm" aria-label="Utenti"><i data-lucide="arrow-left" class="icon"></i></a>
+  <h1>Nuovo utente</h1>
 </div>
 
 <div class="card" style="max-width:480px;">

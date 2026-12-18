@@ -106,28 +106,28 @@ def nav_order():
     """
     from app.extensions import db
 
-    labels_top = {
-        "home": "Home", "catalogo": "Catalogo", "viaggi": "Viaggi",
-        "spesa": "Lista della spesa",
-    }
-    labels_sub = {"oggetti": "Oggetti", "categorie": "Categorie", "valigie": "Valigie"}
-
     if request.method == "POST":
-        top = request.form.getlist("top_order")
-        sub = request.form.getlist("sub_order")
-        if set(top) == set(current_user.DEFAULT_NAV_ORDER) and set(sub) == set(current_user.DEFAULT_CATALOG_SUBMENU_ORDER):
-            current_user.set_nav_order(top, sub)
+        if _save_nav_order(request.form):
             db.session.commit()
             flash("Ordine del menu salvato.", "success")
         else:
             flash("Ordine non valido: ricarica la pagina e riprova.", "error")
-        return redirect(url_for("settings.nav_order"))
+    # La sezione sta nella pagina "Aspetto" (v3.33.0).
+    return redirect(url_for("settings.catalog_prefs", _anchor="menu"))
 
-    return render_template(
-        "settings/menu_order.html",
-        top_order=current_user.nav_order, labels_top=labels_top,
-        sub_order=current_user.catalog_submenu_order, labels_sub=labels_sub,
-    )
+
+NAV_LABELS_TOP = {"viaggi": "Viaggi", "catalogo": "Catalogo", "spesa": "Lista della spesa"}
+NAV_LABELS_SUB = {"oggetti": "Oggetti", "categorie": "Categorie", "valigie": "Valigie"}
+
+
+def _save_nav_order(form) -> bool:
+    """Ordine del menu dal modulo; False (e nulla di salvato) se non è valido."""
+    top = form.getlist("top_order")
+    sub = form.getlist("sub_order")
+    if set(top) == set(current_user.DEFAULT_NAV_ORDER) and set(sub) == set(current_user.DEFAULT_CATALOG_SUBMENU_ORDER):
+        current_user.set_nav_order(top, sub)
+        return True
+    return False
 
 
 @settings_bp.route("/catalogo", methods=["GET", "POST"])
@@ -152,6 +152,11 @@ def catalog_prefs():
         form.icon_zaino.data = current_user.luggage_type_icon("zaino")
 
     if form.validate_on_submit():
+        # Nella stessa pagina c'è l'ordine del menu: se arriva e non è
+        # valido non si salva nulla, per non salvare mezza pagina.
+        if "top_order" in request.form and not _save_nav_order(request.form):
+            flash("Ordine del menu non valido: ricarica la pagina e riprova.", "error")
+            return redirect(url_for("settings.catalog_prefs"))
         current_user.catalog_column_style = form.column_style.data
         current_user.set_icon_prefs(
             quantity_rule_icons={
@@ -166,10 +171,14 @@ def catalog_prefs():
             },
         )
         db.session.commit()
-        flash("Preferenze del catalogo salvate.", "success")
+        flash("Aspetto salvato.", "success")
         return redirect(url_for("settings.catalog_prefs"))
 
-    return render_template("settings/catalogo.html", form=form)
+    return render_template(
+        "settings/catalogo.html", form=form,
+        top_order=current_user.nav_order, labels_top=NAV_LABELS_TOP,
+        sub_order=current_user.catalog_submenu_order, labels_sub=NAV_LABELS_SUB,
+    )
 
 
 @settings_bp.route("/catalogo-pubblico", methods=["GET"])

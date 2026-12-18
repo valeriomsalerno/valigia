@@ -306,11 +306,14 @@ function prepareOfflineCache(button, statusEl) {
         )
         .then(() => {
           statusEl.textContent = `Fatto: ${urls.length} pagine salvate per l'uso offline.`;
+          // Il pulsante sta nel menu utente: chiuso il menu, l'esito resta visibile.
+          if (window.showToast) window.showToast(statusEl.textContent, "success");
           button.disabled = false;
         });
     })
     .catch(() => {
       statusEl.textContent = "Errore durante la preparazione. Riprova.";
+      if (window.showToast) window.showToast(statusEl.textContent);
       button.disabled = false;
     });
 }

@@ -1,0 +1,338 @@
+{% extends "base.html" %}
+{% from "trips/_trip_nav.html" import trip_nav with context %}
+{% block title %}Impostazioni — {{ trip.destination }} — {{ app_name }}{% endblock %}
+{#
+  Pagina unica del viaggio (v3.33.0), vedi trips/routes.py::edit: prima
+  erano tre pagine (Modifica e Condividi nel menu "⋯", Valigie in una
+  scheda). Le sezioni hanno un id (valigie, condividi, altro) a cui
+  tornano le azioni che partono da qui.
+#}
+{% block content %}
+
+{{ trip_nav(trip, 'impostazioni') }}
+
+<div class="trip-settings">
+
+{% if frozen %}
+<div class="flash flash-info">
+  <i data-lucide="snowflake" class="icon"></i>
+  <span><strong>Viaggio concluso:</strong> lista e valigie restano com'erano.
+    {% if is_owner %}Per cambiarle sposta qui sotto la data di ritorno a oggi o più avanti.{% endif %}</span>
+</div>
+{% endif %}
+
+{% if is_owner %}
+<section class="card trip-settings-card" id="viaggio">
+  <h2 class="trip-settings-title">Il viaggio</h2>
+  {# Indirizzo esplicito: con action vuoto il modulo partiva dall'indirizzo
+     della pagina con il suo #valigie, che restava attaccato alla lista. #}
+  <form method="post" id="trip-form" action="{{ url_for('trips.edit', trip_id=trip.id) }}" novalidate>
+    {{ form.hidden_tag() }}
+    <div class="form-grid">
+      <div class="form-row">
+        {{ form.destination.label }}
+        {{ form.destination(placeholder="Es. Kyoto, Giappone") }}
+        {% for e in form.destination.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
+      </div>
+      <div class="two-col two-col--keep">
+        <div class="form-row">
+          {{ form.start_date.label(text="Partenza") }}
+          {{ form.start_date() }}
+          {% for e in form.start_date.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
+        </div>
+        <div class="form-row">
+          {{ form.end_date.label(text="Ritorno") }}
+          {{ form.end_date() }}
+          {% for e in form.end_date.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
+        </div>
+      </div>
+      <div class="form-row">
+        {{ form.notes.label }}
+        {{ form.notes(rows=2, placeholder="Note libere sul viaggio…") }}
+      </div>
+    </div>
+  </form>
+
+  {# La copertina in un blocco solo: anteprima, cosa cercare, Cerca, Carica.
+     Il campo "cosa cercare" appartiene al modulo qui sopra (form=). #}
+  <div class="trip-cover-block">
+    <span class="field-label">Copertina</span>
+    <div class="cover-preview-wrap {{ 'is-empty' if not trip.cover_image_url }}" data-cover-preview
+         data-draggable="{{ 'true' if trip.cover_image_is_upload else 'false' }}"
+         data-trip-id="{{ trip.id }}">
+      <div class="cover-preview" {% if trip.cover_image_url %}style="background-image:url('{{ trip.cover_image_url }}'); background-position: {{ trip.cover_image_position }};"{% endif %}></div>
+      <i data-lucide="image" class="icon cover-preview-empty" aria-hidden="true"></i>
+      <div class="cover-preview-hint" {% if not trip.cover_image_is_upload %}style="display:none;"{% endif %}><i data-lucide="move" class="icon"></i> Trascina per inquadrare</div>
+    </div>
+    <div class="trip-cover-actions">
+      {{ form.cover_search_terms(form="trip-form", placeholder="Cosa cercare (vuoto: la meta)",
+                                 **{"aria-label": "Cosa cercare per l'immagine", "autocomplete": "off"}) }}
+      <button type="button" class="btn btn-ghost btn-sm" data-search-cover-btn data-trip-id="{{ trip.id }}" title="Cerca un'immagine con la meta o con il testo scritto accanto">
+        <i data-lucide="search" class="icon"></i> Cerca
+      </button>
+      <form method="post" action="{{ url_for('trips.upload_cover', trip_id=trip.id) }}" enctype="multipart/form-data" class="trip-cover-upload">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="file" name="cover_file" id="cover_file" accept=".jpg,.jpeg,.png,.webp" hidden
+               onchange="this.form.requestSubmit()">
+        <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('cover_file').click()" title="Carica una tua immagine">
+          <i data-lucide="upload" class="icon"></i> Carica
+        </button>
+      </form>
+    </div>
+    <span class="text-sm text-muted" data-search-cover-status></span>
+  </div>
+
+  <div class="item-save-bar">
+    <button type="submit" form="trip-form" class="btn btn-primary">Salva</button>
+    <a href="{{ url_for('trips.workspace', trip_id=trip.id) }}" class="btn btn-ghost">Annulla</a>
+  </div>
+</section>
+{% else %}
+<section class="card trip-settings-card" id="viaggio">
+  <h2 class="trip-settings-title">Il viaggio</h2>
+  <p><span class="shared-badge"><i data-lucide="users" class="icon"></i> Viaggio di {{ trip.owner.display_name }}</span></p>
+  <p class="text-sm text-muted">Meta, date e condivisione le cambia chi ha creato il viaggio. Qui scegli le tue valigie.</p>
+  {% if trip.notes %}<p class="text-sm" style="margin-top:8px;">{{ trip.notes }}</p>{% endif %}
+</section>
+{% endif %}
+
+<section class="card trip-settings-card" id="valigie">
+  <h2 class="trip-settings-title">Le tue valigie</h2>
+  {% if my_active %}
+  <ul class="trip-settings-list">
+    {% for tl in my_active %}
+    <li>
+      <span class="trip-settings-name">{{ tl.luggage.display_name }}</span>
+      <span class="status-pill status-pill--tutti">{{ tl.luggage.tipologia | capitalize }}</span>
+      <form method="post" action="{{ url_for('trips.remove_trip_luggage', trip_id=trip.id, trip_luggage_id=tl.id) }}" class="trip-settings-end"
+            onsubmit="return confirm('Togliere questa valigia dal viaggio? Le quantità già inserite andranno perse.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost btn-sm" title="Togli dal viaggio" aria-label="Togli {{ tl.luggage.display_name }} dal viaggio"
+                {{ 'disabled' if frozen or my_active | length <= 1 }}>
+          <i data-lucide="x" class="icon"></i>
+        </button>
+      </form>
+      {% if other_collaborators %}
+      <form method="post" action="{{ url_for('trips.share_trip_luggage', trip_id=trip.id, trip_luggage_id=tl.id) }}" class="share-luggage-form trip-settings-sub">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span class="text-sm text-muted">Ci mettono le loro cose:</span>
+        {% set shared_ids = tl.shared_with_user_ids() %}
+        {% for collab in other_collaborators %}
+        <label class="checkbox-inline">
+          <input type="checkbox" name="shared_with" value="{{ collab.id }}" {{ 'checked' if collab.id in shared_ids }}
+                 {{ 'disabled' if frozen }} onchange="this.form.requestSubmit()">
+          {{ collab.display_name }}
+        </label>
+        {% endfor %}
+      </form>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="text-sm text-muted">Nessuna valigia attiva ancora.</p>
+  {% endif %}
+
+  {% if shared_with_me %}
+  <p class="field-label" style="margin-top:14px;">Condivise con te</p>
+  <ul class="trip-settings-list">
+    {% for tl in shared_with_me %}
+    <li><span class="trip-settings-name">{{ tl.luggage.display_name }}</span>
+      <span class="text-sm text-muted">{{ tl.luggage.tipologia_label }}, di {{ tl.luggage.owner.display_name }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+
+  {% if not frozen %}
+  <div class="trip-settings-add">
+    {% for lug in inactive_luggage %}
+    <form method="post" action="{{ url_for('trips.manage_luggage', trip_id=trip.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="luggage_id" value="{{ lug.id }}">
+      <button type="submit" class="btn btn-ghost btn-sm" title="Aggiungi a questo viaggio">
+        <i data-lucide="plus" class="icon"></i> {{ lug.display_name }} <span class="text-muted">({{ lug.tipologia }})</span>
+      </button>
+    </form>
+    {% endfor %}
+    <a href="{{ url_for('luggage.new_luggage') }}" class="btn btn-ghost btn-sm"><i data-lucide="briefcase" class="icon"></i> Nuova valigia</a>
+  </div>
+  {% endif %}
+</section>
+
+{% if is_owner %}
+<section class="card trip-settings-card" id="condividi">
+  <h2 class="trip-settings-title">Con chi lo condividi</h2>
+  <p class="text-sm text-muted">Ognuno vede e spunta la propria lista e condivide la lista della spesa; meta, date e valigie degli altri restano tue.</p>
+  {% if trip.shares %}
+  <ul class="trip-settings-list">
+    {% for share in trip.shares %}
+    <li>
+      <span class="trip-settings-name">{{ share.user.display_name }}</span>
+      <form method="post" action="{{ url_for('trips.remove_sharing', trip_id=trip.id, share_id=share.id) }}" class="trip-settings-end">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-ghost btn-sm" title="Non condividere più" aria-label="Non condividere più con {{ share.user.display_name }}">
+          <i data-lucide="x" class="icon"></i>
+        </button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if share_form.user_id.choices %}
+  <form method="post" action="{{ url_for('trips.manage_sharing', trip_id=trip.id) }}" class="trip-settings-inline" novalidate>
+    {{ share_form.hidden_tag() }}
+    {{ share_form.user_id(**{"aria-label": "Utente con cui condividere"}) }}
+    <button type="submit" class="btn btn-ghost btn-sm"><i data-lucide="user-plus" class="icon"></i> Condividi</button>
+  </form>
+  {% elif not trip.shares %}
+  <p class="text-sm text-muted">Non ci sono altri utenti.
+    {% if current_user.is_admin %}<a href="{{ url_for('users.new_user') }}">Crea un utente</a>.{% endif %}</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="card trip-settings-card" id="altro">
+  <h2 class="trip-settings-title">Altro</h2>
+  <div class="trip-settings-actions">
+    {% if not frozen %}
+    <form method="post" action="{{ url_for('trips.reset_all_trip_items', trip_id=trip.id) }}"
+          onsubmit="return confirm('Azzerare TUTTI i tuoi oggetti per questo viaggio? Le quantità in valigia, nei modelli e indossato andranno perse (obiettivo e \'da comprare\' restano invariati). Non si può annullare.');">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-ghost btn-sm"><i data-lucide="rotate-ccw" class="icon"></i> Azzera i tuoi oggetti</button>
+    </form>
+    {% endif %}
+    {% if is_owner %}
+    <form method="post" action="{{ url_for('trips.delete', trip_id=trip.id) }}"
+          onsubmit="return confirm({{ ('Eliminare il viaggio "' ~ trip.destination ~ '" e tutti i suoi dati? L\'azione non è reversibile.') | tojson | forceescape }});">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-ghost btn-sm btn-danger-text"><i data-lucide="trash-2" class="icon"></i> Elimina il viaggio</button>
+    </form>
+    {% endif %}
+  </div>
+  <p class="text-sm text-muted">"Azzera" toglie le tue quantità in valigia, nei modelli e indossate; obiettivi e "da comprare" restano.</p>
+</section>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if is_owner %}
+{% include "trips/_trip_dates_script.html" %}
+<script>
+  // Ricerca dell'immagine di copertina "live": usa SEMPRE i valori
+  // attualmente scritti nel modulo (meta + termini di ricerca), non
+  // quelli già salvati — così funziona subito, senza dover prima
+  // cliccare "Salva viaggio" (bug reale corretto, vedi CHANGELOG).
+  // Aggiorna l'anteprima all'istante via AJAX, senza ricaricare la pagina.
+  (function () {
+    var btn = document.querySelector("[data-search-cover-btn]");
+    if (!btn) return;
+    var statusEl = document.querySelector("[data-search-cover-status]");
+    var destinationInput = document.getElementById("destination");
+    var termsInput = document.getElementById("cover_search_terms");
+    var tripId = btn.dataset.tripId;
+
+    btn.addEventListener("click", function () {
+      var destination = destinationInput ? destinationInput.value.trim() : "";
+      if (!destination) {
+        if (statusEl) statusEl.textContent = "Scrivi prima una meta.";
+        return;
+      }
+      btn.disabled = true;
+      if (statusEl) statusEl.textContent = "Cerco…";
+
+      window.apiFetch("/viaggi/" + tripId + "/aggiorna-copertina", {
+        method: "POST",
+        body: JSON.stringify({
+          destination: destination,
+          search_terms: termsInput ? termsInput.value.trim() : "",
+        }),
+      }).then(function (payload) {
+        btn.disabled = false;
+        if (!payload.ok) {
+          if (statusEl) statusEl.textContent = payload.error || "Errore durante la ricerca.";
+          return;
+        }
+        var wrap = document.querySelector("[data-cover-preview]");
+        var preview = wrap ? wrap.querySelector(".cover-preview") : null;
+        var hint = wrap ? wrap.querySelector(".cover-preview-hint") : null;
+        if (payload.found && wrap && preview) {
+          preview.style.backgroundImage = "url('" + payload.image_url + "')";
+          preview.style.backgroundPosition = payload.position;
+          wrap.classList.remove("is-empty");
+          wrap.dataset.draggable = "false";
+          if (hint) hint.style.display = "none";
+          if (statusEl) statusEl.textContent = "Immagine trovata.";
+        } else {
+          if (statusEl) statusEl.textContent = "Nessuna immagine trovata per questi termini.";
+        }
+        setTimeout(function () {
+          if (statusEl) statusEl.textContent = "";
+        }, 3000);
+      });
+    });
+  })();
+
+  // Trascina per inquadrare l'immagine di copertina caricata a mano
+  // (stile "sposta per inquadrare" di Facebook), con Pointer Events
+  // così funziona anche su schermi touch.
+  (function () {
+    var wrap = document.querySelector("[data-cover-preview]");
+    if (!wrap || wrap.dataset.draggable !== "true") return;
+    var preview = wrap.querySelector(".cover-preview");
+    var tripId = wrap.dataset.tripId;
+    var dragging = false;
+    var startX, startY, startPosX, startPosY;
+
+    function currentPosition() {
+      var parts = getComputedStyle(preview).backgroundPosition.split(" ");
+      return {
+        x: parseFloat(parts[0]) || 50,
+        y: parseFloat(parts[1]) || 50,
+      };
+    }
+
+    function savePosition(x, y) {
+      window.apiFetch("/viaggi/" + tripId + "/copertina/posizione", {
+        method: "POST",
+        body: JSON.stringify({ x: x, y: y }),
+      });
+    }
+
+    wrap.addEventListener("pointerdown", function (e) {
+      dragging = true;
+      wrap.setPointerCapture(e.pointerId);
+      startX = e.clientX;
+      startY = e.clientY;
+      var pos = currentPosition();
+      startPosX = pos.x;
+      startPosY = pos.y;
+      wrap.classList.add("is-dragging");
+    });
+
+    wrap.addEventListener("pointermove", function (e) {
+      if (!dragging) return;
+      var rect = wrap.getBoundingClientRect();
+      // Trascinare verso sinistra sposta l'inquadratura verso destra
+      // (come si trascina una foto per centrarla): il segno è invertito.
+      var dx = ((e.clientX - startX) / rect.width) * -100;
+      var dy = ((e.clientY - startY) / rect.height) * -100;
+      var x = Math.max(0, Math.min(100, startPosX + dx));
+      var y = Math.max(0, Math.min(100, startPosY + dy));
+      preview.style.backgroundPosition = x.toFixed(1) + "% " + y.toFixed(1) + "%";
+    });
+
+    function endDrag(e) {
+      if (!dragging) return;
+      dragging = false;
+      wrap.classList.remove("is-dragging");
+      var pos = currentPosition();
+      savePosition(pos.x, pos.y);
+    }
+
+    wrap.addEventListener("pointerup", endDrag);
+    wrap.addEventListener("pointercancel", endDrag);
+  })();
+</script>
+{% endif %}
+{% endblock %}

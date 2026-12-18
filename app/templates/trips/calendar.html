@@ -4,13 +4,7 @@
 {% block content %}
 
 {{ trip_nav(trip, 'calendario') }}
-
-<div class="page-header">
-  <div>
-    <h1><i data-lucide="calendar-days" class="icon" style="vertical-align:-0.1em;"></i> Calendario</h1>
-    <p>{{ trip.destination }} — cosa usare, giorno per giorno</p>
-  </div>
-</div>
+{# Niente titolo "Calendario" (v3.33.0): lo dice già la scheda attiva. #}
 
 <div data-calendar-root data-trip-id="{{ trip.id }}">
   {% include "trips/_calendar_days.html" %}

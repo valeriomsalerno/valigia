@@ -1,0 +1,26 @@
+{# Data di ritorno proposta e limitata dalla partenza: Nuovo viaggio e pagina del viaggio. #}
+<script>
+  // Quando si sceglie la data di partenza, propone automaticamente un
+  // ritorno una settimana dopo (se non già impostato) e impedisce di
+  // scegliere un ritorno precedente alla partenza: così il calendario
+  // della data di ritorno si apre già nel periodo giusto, invece che
+  // sul mese corrente.
+  (function () {
+    var startInput = document.getElementById("start_date");
+    var endInput = document.getElementById("end_date");
+    if (!startInput || !endInput) return;
+
+    function syncEndMin() {
+      if (!startInput.value) return;
+      endInput.min = startInput.value;
+      if (!endInput.value || endInput.value < startInput.value) {
+        var d = new Date(startInput.value + "T00:00:00");
+        d.setDate(d.getDate() + 7);
+        endInput.value = d.toISOString().slice(0, 10);
+      }
+    }
+
+    startInput.addEventListener("change", syncEndMin);
+    syncEndMin();
+  })();
+</script>

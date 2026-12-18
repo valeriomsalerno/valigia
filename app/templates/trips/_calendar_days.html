@@ -36,10 +36,10 @@
 {% endmacro %}
 
 {% if not has_packed_items %}
-<div class="empty-state" style="margin-bottom:20px;">
+{# Una riga invece di un riquadro vuoto alto mezza pagina (v3.33.0). #}
+<div class="flash flash-info calendar-hint">
   <i data-lucide="package-open" class="icon"></i>
-  <h2>Ancora nessun oggetto in valigia</h2>
-  <p>Metti prima qualcosa in una valigia dal workspace del viaggio per poterlo assegnare a un giorno — nel frattempo puoi comunque impostare il luogo e vedere il meteo di ciascun giorno qui sotto.</p>
+  <span>Ancora niente in valigia: quando ci metti qualcosa potrai assegnarlo a un giorno. Intanto puoi scegliere i luoghi e vedere il meteo.</span>
 </div>
 {% endif %}
 
@@ -51,11 +51,11 @@
 </div>
 {% endif %}
 
-<div class="calendar-days stack-lg">
+<div class="calendar-days">
   {% for d in days %}
-  <div class="card">
-    <h3 style="font-size:16px; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px;">
-      <i data-lucide="calendar" class="icon" style="color:var(--brass-600);"></i> {{ d.date | data_it_estesa }}
+  <div class="card calendar-day">
+    <h3 class="calendar-day-title">
+      <i data-lucide="calendar" class="icon"></i> {{ d.date | data_it_estesa }}
     </h3>
 
     {% if d.assigned %}
@@ -81,21 +81,21 @@
       </div>
       {% endfor %}
     </div>
-    {% else %}
-    <p class="text-sm text-muted" style="margin-bottom:16px;">
-      <i data-lucide="inbox" class="icon" style="width:14px;height:14px; vertical-align:-0.1em;"></i>
-      Nessun oggetto assegnato a questo giorno.
-    </p>
     {% endif %}
 
+    {# Vestiti e altri oggetti in due tendine (v3.33.0): aperte, le schede
+       di tutti i vestiti ripetute per ogni giorno allungavano la pagina
+       di uno schermo a giorno. #}
     {% if d.available_clothes %}
-    <div class="calendar-section-label"><i data-lucide="plus-circle" class="icon"></i> Aggiungi vestiti</div>
-    <form method="post" action="{{ url_for('trips.calendar_assign', trip_id=trip.id) }}" data-calendar-ajax-form>
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="day" value="{{ d.date.isoformat() }}">
-      {{ options_grid(d.available_clothes, trip) }}
-      <button type="submit" class="btn btn-brass btn-sm"><i data-lucide="plus" class="icon"></i> Aggiungi selezionati</button>
-    </form>
+    <details class="calendar-other-objects calendar-clothes">
+      <summary>Aggiungi vestiti — {{ d.available_clothes | length }}</summary>
+      <form method="post" action="{{ url_for('trips.calendar_assign', trip_id=trip.id) }}" data-calendar-ajax-form>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="day" value="{{ d.date.isoformat() }}">
+        {{ options_grid(d.available_clothes, trip) }}
+        <button type="submit" class="btn btn-brass btn-sm"><i data-lucide="plus" class="icon"></i> Aggiungi selezionati</button>
+      </form>
+    </details>
     {% endif %}
 
     {% if d.available_other %}
@@ -110,8 +110,8 @@
     </details>
     {% endif %}
 
-    <div class="calendar-day-weather">
-      <div class="calendar-section-label" style="margin-bottom:14px;"><i data-lucide="map-pin" class="icon"></i> Luoghi e meteo</div>
+    <div class="calendar-day-weather {{ 'is-empty' if not d.locations }}">
+      {% if d.locations %}<div class="calendar-section-label"><i data-lucide="map-pin" class="icon"></i> Luoghi e meteo</div>{% endif %}
       <div class="calendar-locations-list" data-locations-list data-day="{{ d.date.isoformat() }}">
         {% for loc in d.locations %}
         <div class="calendar-location-block" data-location-id="{{ loc.id }}">
