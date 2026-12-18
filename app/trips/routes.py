@@ -670,21 +670,88 @@ def mark_purchased(trip_id, trip_item_id):
     return redirect(url_for("trips.workspace", trip_id=trip.id) + "#spesa")
 
 
-@trips_bp.route("/<int:trip_id>/dettaglio/<int:trip_item_id>")
+@trips_bp.route("/<int:trip_id>/dettaglio/<int:trip_item_id>", methods=["GET", "POST"])
 @login_required
 def item_detail_panel(trip_id, trip_item_id):
+    """
+    Il pannello (i) di un oggetto nella lista del viaggio (v3.32.0): in
+    cima quello che vale per QUESTO viaggio (riepilogo, nota, chi lo
+    compra), sotto l'editor completo dell'oggetto, lo stesso della
+    pagina del catalogo. Prima il pannello mostrava solo numeri e un
+    link "Vai alle impostazioni dell'oggetto" verso un'altra pagina
+    (segnalato: "troppi click, troppi sottomenù inutili").
+
+    GET: il frammento HTML del pannello. POST (da window.apiFetch, un
+    modulo con le foto): salva tutto insieme e risponde in JSON; con
+    errori, {"ok": false, "html": pannello con gli errori}.
+    """
+    from app.catalog import editor
+    from app.forms import ItemForm
+
     trip = get_accessible_trip_or_403(trip_id)
     trip_item = TripItem.query.filter_by(id=trip_item_id, trip_id=trip.id).first_or_404()
     if trip_item.user_id != current_user.id:
         abort(403)
+    item = trip_item.item
+    # Si modifica solo il proprio oggetto, in un viaggio non concluso:
+    # in uno concluso il pannello mostra l'istantanea di allora.
+    editable = item is not None and item.owner_id == current_user.id and not trip.is_frozen
+    collaborators = [u for u in trip.collaborators() if u.id != current_user.id]
 
+    form = rows = None
+    errors: list[str] = []
+    if editable:
+        form = ItemForm(obj=item)
+        editor.populate_choices(form, current_user.id)
+        if request.method == "GET":
+            form.default_luggage_type.data = item.default_luggage_type or ""
+            rows = editor.rows_from_item(item)
+        else:
+            rows, errors = editor.read_variant_rows(request.form, request.files, item)
+    elif request.method == "POST":
+        return jsonify({"ok": False, "error": "Questo oggetto non si può modificare da qui."}), 403
+
+    if request.method == "POST":
+        buyer_id, buyer_error = _posted_buyer(trip, collaborators)
+        if buyer_error:
+            errors.append(buyer_error)
+        if form.validate() and not errors:
+            trip_item.note = (request.form.get("nota_viaggio") or "").strip()[:2000]
+            if "acquirente" in request.form:
+                trip_item.assigned_buyer_id = buyer_id
+            result = editor.save_item(item, form, rows, current_user, request.form, request.files)
+            flash(f'"{item.name}" salvato.', "success")
+            for problem in result.problems:
+                flash(problem, "error")
+            return jsonify({"ok": True})
+        db.session.rollback()
+        html = render_template("trips/_item_detail_panel.html", **_item_panel_context(
+            trip, trip_item, item, editable, collaborators, form, rows, errors))
+        return jsonify({"ok": False, "error": (errors or ["Controlla i campi segnati."])[0], "html": html})
+
+    return render_template("trips/_item_detail_panel.html", **_item_panel_context(
+        trip, trip_item, item, editable, collaborators, form, rows, errors))
+
+
+def _posted_buyer(trip, collaborators):
+    """Chi compra quello che manca: io (vuoto) o un collaboratore del viaggio."""
+    raw = request.form.get("acquirente", "")
+    if raw in ("", "0"):
+        return None, None
+    try:
+        buyer_id = int(raw)
+    except ValueError:
+        return None, "Chi compra: scelta non valida."
+    if buyer_id not in {u.id for u in collaborators}:
+        return None, "Chi compra: non partecipa a questo viaggio."
+    return buyer_id, None
+
+
+def _item_panel_context(trip, trip_item, item, editable, collaborators, form, rows, errors) -> dict:
+    from app.catalog import editor
     from app.utils import compute_auto_quantity
     from app.models import QuantityRule
 
-    # `item` può essere None: in un viaggio concluso la riga sopravvive
-    # all'eliminazione dell'oggetto dal catalogo (il template mostra
-    # allora solo l'istantanea, senza link al catalogo).
-    item = trip_item.item
     auto_info = None
     history = []
     if item is not None and not trip.is_frozen:
@@ -692,10 +759,7 @@ def item_detail_panel(trip_id, trip_item_id):
             auto_info = f"Quantità fissa: sempre {item.fixed_qty}."
         elif item.quantity_rule == QuantityRule.PER_DAY:
             suggerita = compute_auto_quantity(item, trip)
-            auto_info = (
-                f"Calcolata sui giorni di viaggio: {trip.days} giorni + "
-                f"{item.per_day_extra} di scorta = {suggerita}."
-            )
+            auto_info = f"{trip.days} giorni + {item.per_day_extra} di scorta = {suggerita}."
     if item is not None:
         history = (
             TripItem.query.filter(TripItem.item_id == item.id, TripItem.trip_id != trip.id, TripItem.user_id == current_user.id)
@@ -704,13 +768,13 @@ def item_detail_panel(trip_id, trip_item_id):
             .limit(5)
             .all()
         )
-    collaborators = [u for u in trip.collaborators() if u.id != current_user.id]
-
-    return render_template(
-        "trips/_item_detail_panel.html",
-        trip_item=trip_item, item=item, trip=trip, auto_info=auto_info,
-        history=history, collaborators=collaborators, frozen=trip.is_frozen,
+    context = dict(
+        trip_item=trip_item, item=item, trip=trip, auto_info=auto_info, history=history,
+        collaborators=collaborators, frozen=trip.is_frozen, editable=editable, form=form, errors=errors,
     )
+    if editable:
+        context.update(editor.editor_context(item, rows))
+    return context
 
 
 @trips_bp.route("/<int:trip_id>/valigia/<int:trip_luggage_id>/dettaglio")

@@ -1047,6 +1047,20 @@ select:focus-visible, textarea:focus-visible {
   touch-action: none;
 }
 .drag-handle:hover { color: var(--ink-500); }
+/* iOS legge la pressione prolungata sulla maniglia come "seleziona il
+   testo" (e mostra il menu Copia): segnalato, il trascinamento
+   selezionava i nomi. Niente selezione sulla maniglia, né in tutta la
+   pagina mentre si trascina (initDragReorder mette .is-reordering). */
+.drag-handle, .drag-handle-cell {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+body.is-reordering, body.is-reordering * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
 .drag-handle .icon { width: 16px; height: 16px; }
 .item-row.is-dragging {
   position: relative;
@@ -1296,25 +1310,16 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
    quasi metà schermo: maniglia su una riga, nome, contatori su tre righe
    (ognuno con la sua etichetta), (i) su un'altra. Ora:
    1. nome e stato, carrello e (i) sulla stessa riga;
-   2. i contatori in una griglia, senza etichetta: i nomi delle colonne
-      stanno una volta sola in cima alla categoria (.qty-columns-head),
-      e restano visibili scorrendo.
+   2. i contatori in una griglia: i nomi delle colonne stanno una volta
+      sola in cima alla categoria (.qty-columns-head) e ogni contatore ha
+      il simbolo della sua colonna (.qty-icon). L'intestazione non resta
+      ferma scorrendo: con i simboli non serve (v3.32.0, su richiesta).
    ------------------------------------------------------------------------- */
 @media (max-width: 680px) {
-  /* Con "hidden" (la regola generale di .category-panel, più avanti nel
-     file e quindi vincente nella v3.30.0) i nomi delle colonne non
-     restavano in cima scorrendo: lo sticky si ferma al primo antenato
-     che ritaglia. Il pannello del viaggio non ha niente da ritagliare
-     (la barra colorata è il bordo della lista); due classi per
-     prevalere su quella regola. */
-  .category-section.category-panel { overflow: visible; }
   .qty-columns-head {
     display: grid;
     grid-template-columns: repeat(var(--qty-cols), minmax(0, 1fr));
     gap: 6px;
-    position: sticky;
-    top: env(safe-area-inset-top);
-    z-index: 4;
     padding: 6px 13px 5px 11px;
     background: var(--ivory);
     font-size: 10.5px;
@@ -1346,8 +1351,11 @@ tr.drag-reorder-placeholder td { border: none; padding: 0; }
   .qty-overflow-text { display: none; }
   .qty-overflow-warning { justify-content: center; min-width: 30px; height: 30px; }
   .qty-overflow-warning .icon.icon-12 { width: 17px; height: 17px; }
-  /* Più grande e toccabile: al tocco spiega l'avviso (initWarningExplain). */
-  .qty-groups .qty-stepper .mismatch-flag { cursor: pointer; z-index: 1; }
+  /* Valigia diversa da quella prevista: sul telefono niente triangolino
+     sul contatore (copriva il +, e al tocco si confondeva con lui); la
+     casella resta ambra e il segnale accanto al carrello spiega. */
+  .qty-groups .qty-stepper .mismatch-flag { display: none; }
+  .item-row[data-mismatch="true"] .qty-overflow-warning { display: flex; }
 
   /* Da comprare: finché è zero si vede solo "carrello +"; il primo +
      lo accende e compaiono numero e −. */
@@ -2476,7 +2484,10 @@ body.editing-table-columns .col-resize-handle { display: block; }
 }
 .new-variant-head { display: none; }
 .new-variant-row { padding: 10px 0; border-top: 1px solid var(--line); }
-.new-variant-fields { display: grid; grid-template-columns: minmax(0, 1fr) 84px 64px; gap: 6px; }
+.new-variant-fields { display: grid; grid-template-columns: minmax(0, 1fr) 84px 64px; gap: 6px; align-items: end; }
+.variant-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.variant-field-name { font-size: 11px; font-weight: 600; color: var(--ink-500); }
+[data-new-variant-list] > .new-variant-row:not(:first-child) .variant-field-name { display: none; }
 .new-variant-fields input {
   width: 100%;
   min-width: 0;
@@ -2538,4 +2549,184 @@ body.editing-table-columns .col-resize-handle { display: block; }
 .photo-picker-url input {
   flex: 1; min-width: 0; padding: 8px 10px; font-size: 16px;
   border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--paper);
+}
+
+/* =============================================================================
+   Editor di un oggetto (v3.32.0): pagina del catalogo e pannello (i) del
+   viaggio, stesso markup (catalog/_item_editor.html). Una schermata, campi
+   affiancati quando ci stanno, un solo "Salva" sempre in vista.
+   ============================================================================= */
+.item-page { max-width: 680px; margin: 0 auto; }
+.item-page-head { display: flex; align-items: flex-start; gap: 12px; margin: 6px 0 14px; }
+.item-page-title { min-width: 0; }
+.item-page-title h1 { font-size: 24px; line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
+.item-page-title p { margin: 4px 0 0; }
+.item-page-card { padding: 18px 18px 0; }
+.field-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--ink-700); }
+
+.item-editor-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: start; }
+.item-editor-top .photo-slot { flex-direction: column; align-items: center; gap: 6px; }
+.item-editor-top .item-photo-preview { width: 92px; height: 92px; }
+/* Solo icone sotto la foto (i title dicono cosa fanno): con le scritte il
+   riquadro era largo quanto mezzo schermo. */
+.item-editor-top .item-photo-actions { flex-direction: row; gap: 2px; }
+.item-editor-top .item-photo-actions .btn { font-size: 0; gap: 0; padding: 7px 8px; }
+.item-editor-top .item-photo-actions .btn .icon { width: 17px; height: 17px; }
+.item-editor-name { gap: 4px; min-width: 0; }
+.item-editor-name .field-label:not(:first-child) { margin-top: 6px; }
+
+.item-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-top: 16px; }
+.item-editor-grid .form-row { gap: 4px; }
+.item-editor-rule, .item-editor-wide { grid-column: 1 / -1; }
+.item-editor-inline { display: flex; align-items: center; gap: 8px; }
+.item-editor-inline select { flex: 1 1 auto; min-width: 0; }
+.item-editor-rule-field { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.item-editor-rule-field[hidden] { display: none; }
+.form-row .item-editor-rule-field input[type=number] { width: 68px; }
+.item-editor .hint { margin: 2px 0 0; }
+.item-editor .form-row textarea { min-height: 0; }
+
+.item-editor-variants { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.item-editor-variants > .hint { margin: 4px 0 6px; font-size: 12px; color: var(--ink-500); }
+.item-editor-section-title { font-size: 15px; margin: 0; }
+
+/* Il "Salva": attaccato al fondo dello schermo (pagina) o del pannello. */
+.item-save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 18px -18px 0;
+  padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+.item-save-bar .btn-primary { min-width: 88px; justify-content: center; }
+/* Su una riga sola anche sul telefono: a capo, "Annulla" finiva sotto. */
+@media (max-width: 420px) {
+  .item-save-bar { flex-wrap: nowrap; gap: 6px; }
+  .item-save-bar .btn { padding: 10px 12px; white-space: nowrap; }
+  .item-save-bar .btn-primary { min-width: 0; flex: 1 1 auto; }
+}
+.item-save-bar--panel { margin: 18px -22px -22px; padding-left: 22px; padding-right: 22px; border-radius: 0; }
+
+.item-page-more { margin-top: 14px; padding: 16px 18px; }
+.item-page-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.item-page-actions form, .panel-more form { margin: 0; }
+.item-page-delete { color: var(--red); }
+.item-history { list-style: none; margin: 8px 0 0; padding: 0; }
+.item-history li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
+.item-history-trip { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-history-dates { font-size: 12px; line-height: 1.3; }
+/* A sinistra, come le altre colonne (richiesta esplicita sullo storico). */
+.item-history-qty { min-width: 3ch; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Pannello (i) nel viaggio */
+.panel-item-head h3 { font-size: 19px; margin: 0 44px 2px 0; }
+.panel-item-head p { margin: 0 0 10px; }
+.panel-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.panel-chip { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--ivory); border: 1px solid var(--line); color: var(--ink-500); }
+.panel-chip strong { color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.panel-chip--red { background: var(--red-bg); border-color: var(--red-line); color: var(--red); }
+.panel-chip--red strong { color: var(--red); }
+.panel-breakdown { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--ink-500); }
+.panel-breakdown:empty { display: none; }
+.panel-breakdown li { display: flex; gap: 6px; }
+.panel-breakdown strong { color: var(--ink-900); }
+.panel-item-form { margin-top: 16px; }
+.panel-section { display: grid; gap: 10px; }
+.panel-section .form-row textarea { min-height: 0; }
+.panel-section-title { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-500); margin: 20px 0 10px; }
+.panel-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+
+/* =============================================================================
+   Elenchi compatti sul telefono (v3.32.0): catalogo, valigie, categorie
+   -----------------------------------------------------------------------------
+   Come la lista del viaggio: due righe per elemento invece della "scheda"
+   etichetta/valore di .responsive-stack, dove ogni colonna andava su una riga
+   (un oggetto del catalogo occupava ~190px, una categoria ~250px). Ogni cella
+   ha la sua classe (cell-…) e il suo posto nella griglia; sul computer resta
+   la tabella.
+   ============================================================================= */
+@media (max-width: 680px) {
+  table.simple-table.responsive-stack.compact-rows tr {
+    display: grid;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 3px;
+    padding: 9px 10px 9px 8px;
+  }
+  table.simple-table.responsive-stack.compact-rows td {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 5px;
+    width: auto !important;
+    min-width: 0;
+    padding: 0;
+    text-align: left;
+  }
+  table.simple-table.responsive-stack.compact-rows td::before { content: none; }
+  table.compact-rows td.cell-grip { grid-area: grip; padding: 0; }
+  table.compact-rows td.cell-name { grid-area: name; font-weight: 600; font-size: 15px; }
+  table.compact-rows td.cell-act { grid-area: act; justify-content: flex-end; }
+  table.compact-rows td.cell-name .item-photo-thumb { width: 30px; height: 30px; margin-right: 2px !important; }
+  table.compact-rows td.cell-name a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  table.compact-rows td .col-text { display: inline-flex; align-items: center; }
+  table.compact-rows td .col-icon { display: inline-flex; align-items: center; }
+  table.compact-rows td .col-icon .icon { width: 13px; height: 13px; }
+
+  /* Catalogo: nome; sotto regola · valigia prevista · peso. */
+  table.catalog-items-table.compact-rows tr {
+    grid-template-columns: 18px auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "grip name name name act" "grip rule lug weight act";
+  }
+  table.compact-rows td.cell-rule { grid-area: rule; }
+  table.compact-rows td.cell-lug { grid-area: lug; }
+  table.compact-rows td.cell-weight { grid-area: weight; }
+  table.catalog-items-table.compact-rows td.cell-rule,
+  table.catalog-items-table.compact-rows td.cell-lug,
+  table.catalog-items-table.compact-rows td.cell-weight { font-size: 12.5px; white-space: nowrap; }
+
+  /* Valigie: marca e nome; sotto tipologia · peso · capacità. */
+  table.luggage-table.compact-rows tr {
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "brand name name act" "type weight cap act";
+    padding-left: 14px;
+  }
+  table.compact-rows td.cell-brand { grid-area: brand; }
+  table.compact-rows td.cell-type { grid-area: type; }
+  table.compact-rows td.cell-cap { grid-area: cap; }
+  table.luggage-table.compact-rows td.cell-weight,
+  table.luggage-table.compact-rows td.cell-cap { font-size: 13px; color: var(--ink-500); }
+  table.luggage-table.compact-rows td.cell-type .status-pill { font-size: 11.5px; padding: 2px 8px; }
+
+  /* Categorie: colore, nome, salva/elimina; sotto icona · oggetti · vestiti. */
+  table.categories-table.compact-rows tr {
+    grid-template-columns: 18px 36px minmax(0, 1fr) auto auto;
+    grid-template-areas: "grip color name name act" "grip . icon count cloth";
+  }
+  table.compact-rows td.cell-color { grid-area: color; }
+  table.compact-rows td.cell-icon { grid-area: icon; }
+  table.compact-rows td.cell-count { grid-area: count; }
+  table.compact-rows td.cell-cloth { grid-area: cloth; }
+  table.categories-table.compact-rows td.cell-count::before,
+  table.categories-table.compact-rows td.cell-cloth::before {
+    content: attr(data-label);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-500);
+  }
+  table.categories-table.compact-rows td.cell-count { font-size: 13px; font-weight: 600; }
+  /* Sul telefono i valori mancanti non si scrivono ("— —" era solo rumore). */
+  table.simple-table.responsive-stack.compact-rows td.is-empty { display: none; }
+  /* "Modifica tabella" regola la larghezza delle colonne: sul telefono le
+     colonne non ci sono più. */
+  [data-column-edit-toggle], .toolbar--columns-only { display: none !important; }
+  table.categories-table.compact-rows td.cell-name input,
+  table.categories-table.compact-rows td.cell-icon input { padding: 5px 8px !important; font-size: 16px; }
 }

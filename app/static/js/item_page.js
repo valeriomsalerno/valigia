@@ -1,5 +1,7 @@
 /* =============================================================================
-   Pagina di un oggetto del catalogo (v3.28.0, un solo "Salva" dalla v3.29.0)
+   Editor di un oggetto (catalog/_item_editor.html): pagina del catalogo e
+   pannello (i) del viaggio (v3.28.0, un solo "Salva" dalla v3.29.0,
+   anche nel pannello dalla v3.32.0)
    =============================================================================
    Tutto quello che si cambia nella pagina parte insieme premendo "Salva
    oggetto" (vedi app/catalog/editor.py):
@@ -7,6 +9,7 @@
       online, foto incollata, oppure "togli la foto";
    2. righe "Modelli": aggiungere righe nuove, togliere un modello (quello
       già salvato viene solo segnato, e si può annullare);
+   2b. regola quantità: accanto alla tendina il solo numero che serve;
    3. la finestra "Cerca una foto online" (catalog/_photo_picker.html):
       la foto scelta resta nel riquadro e parte col resto del modulo.
    ============================================================================= */
@@ -85,38 +88,66 @@
   /* ---------------------------------------------------------------------------
      Righe "Modelli"
      --------------------------------------------------------------------------- */
-  const list = document.querySelector("[data-new-variant-list]");
-  const template = document.querySelector("[data-new-variant-template]");
-  if (list && template) {
-    // Il numero della prossima riga nuova: dopo un modulo ripresentato
-    // con errori le righe possono avere numeri sparsi (0, 3...).
-    let next = Number(list.dataset.nextKey || list.querySelectorAll("[data-new-variant-row]").length);
-    document.querySelector("[data-add-variant-row]")?.addEventListener("click", () => {
-      const html = template.innerHTML.replace(/__i__/g, String(next++));
-      list.insertAdjacentHTML("beforeend", html);
+  // Tutto con eventi sul documento, non sugli elementi trovati al
+  // caricamento: l'editor arriva anche DOPO, dentro il pannello (i) del
+  // viaggio (v3.32.0), e lì i gestori agganciati all'avvio non c'erano.
+  const editorOf = (el) => el.closest("[data-item-editor]");
+
+  document.addEventListener("click", (e) => {
+    const add = e.target.closest("[data-add-variant-row]");
+    if (add) {
+      const editor = editorOf(add);
+      const list = editor?.querySelector("[data-new-variant-list]");
+      const template = editor?.querySelector("[data-new-variant-template]");
+      if (!list || !template) return;
+      // Il numero della prossima riga nuova: dopo un modulo ripresentato
+      // con errori le righe possono avere numeri sparsi (0, 3...).
+      const next = Number(list.dataset.nextKey || list.querySelectorAll("[data-new-variant-row]").length);
+      list.dataset.nextKey = String(next + 1);
+      list.insertAdjacentHTML("beforeend", template.innerHTML.replace(/__i__/g, String(next)));
       refreshIcons();
       list.lastElementChild?.querySelector("[data-variant-description]")?.focus();
-    });
-    list.addEventListener("click", (e) => {
-      const undo = e.target.closest("[data-undo-remove-variant]");
-      if (undo) {
-        const row = undo.closest("[data-new-variant-row]");
-        row.querySelector("[data-variant-delete]").value = "";
-        row.classList.remove("is-removed");
-        return;
-      }
-      const remove = e.target.closest("[data-remove-variant-row]");
-      if (!remove) return;
-      const row = remove.closest("[data-new-variant-row]");
-      if (row.hasAttribute("data-saved-variant")) {
-        // Un modello già salvato si elimina solo premendo "Salva oggetto".
-        row.querySelector("[data-variant-delete]").value = "1";
-        row.classList.add("is-removed");
-        return;
-      }
-      row.remove();
+      return;
+    }
+    const undo = e.target.closest("[data-undo-remove-variant]");
+    if (undo) {
+      const row = undo.closest("[data-new-variant-row]");
+      row.querySelector("[data-variant-delete]").value = "";
+      row.classList.remove("is-removed");
+      return;
+    }
+    const remove = e.target.closest("[data-remove-variant-row]");
+    if (!remove) return;
+    const row = remove.closest("[data-new-variant-row]");
+    if (row.hasAttribute("data-saved-variant")) {
+      // Un modello già salvato si elimina solo premendo "Salva".
+      row.querySelector("[data-variant-delete]").value = "1";
+      row.classList.add("is-removed");
+      return;
+    }
+    row.remove();
+  });
+
+  /* ---------------------------------------------------------------------------
+     Regola quantità: accanto alla tendina solo il numero che le serve
+     --------------------------------------------------------------------------- */
+  function syncRule(editor) {
+    const select = editor.querySelector("[data-rule-select]");
+    if (!select) return;
+    editor.querySelectorAll("[data-rule-row] [data-rule]").forEach((el) => {
+      el.hidden = el.dataset.rule !== select.value;
     });
   }
+  document.addEventListener("change", (e) => {
+    if (e.target.matches("[data-rule-select]")) syncRule(editorOf(e.target));
+  });
+
+  /** Da chiamare quando un editor compare nella pagina (al caricamento,
+      e dal pannello (i) del viaggio dopo averlo riempito). */
+  window.initItemEditor = (root) => {
+    (root || document).querySelectorAll("[data-item-editor]").forEach(syncRule);
+  };
+  window.initItemEditor(document);
 
   /* ---------------------------------------------------------------------------
      Finestra "Cerca una foto online"
@@ -134,7 +165,7 @@
   const setStatus = (text) => { status.textContent = text || ""; };
 
   function initialQuery(button) {
-    const itemName = document.querySelector('#item-edit-form [name="item_title"]')?.value.trim() || "";
+    const itemName = editorOf(button)?.querySelector('[name="item_title"]')?.value.trim() || "";
     const row = button.closest("[data-new-variant-row]");
     const variant = row?.querySelector("[data-variant-description]")?.value.trim() || "";
     return [itemName, variant].filter(Boolean).join(" ");

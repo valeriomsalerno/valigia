@@ -1,163 +1,133 @@
-{# Frammento iniettato via fetch() nel pannello laterale del workspace di viaggio. #}
+{#
+  Pannello (i) di un oggetto nella lista del viaggio, iniettato via
+  fetch() (vedi initDetailPanel in dashboard.js e trips/routes.py::
+  item_detail_panel). Dalla v3.32.0 è UNA schermata con tutto:
+  1. "In questo viaggio": riepilogo, nota, chi compra quello che manca;
+  2. l'oggetto in tutti i viaggi: lo stesso editor della pagina del
+     catalogo (catalog/_item_editor.html), modelli e foto compresi;
+  3. un solo "Salva" per entrambe le parti.
+  `item` può mancare (oggetto eliminato dal catalogo dopo la fine del
+  viaggio): ciò che si mostra passa da trip_item.display_*, che in un
+  viaggio concluso legge l'istantanea, e il pannello è in sola lettura.
+#}
+{% from "catalog/_item_editor.html" import item_editor with context %}
 
-{# `item` può mancare (oggetto eliminato dal catalogo dopo la fine del
-   viaggio): tutto ciò che si mostra dell'oggetto passa da
-   trip_item.display_*, che in un viaggio concluso legge l'istantanea. #}
-<h3 style="font-size:19px; margin-bottom:2px;">{{ trip_item.display_name }}</h3>
-<div class="flex gap-sm" style="margin-bottom:18px;">
-  <span class="color-dot" style="background:{{ trip_item.display_category_color }};"></span>
-  <span class="text-muted text-sm">{{ trip_item.display_category_name }}</span>
-  {% if trip_item.display_weight_grams %}
-  <span class="text-muted text-sm">· {{ trip_item.display_weight_grams | numero_it }} g/unità</span>
-  {% endif %}
+<div class="panel-item-head">
+  <h3>{{ trip_item.display_name }}</h3>
+  <p class="text-sm text-muted">
+    <span class="color-dot" style="background:{{ trip_item.display_category_color }};"></span>
+    {{ trip_item.display_category_name }}{% if trip_item.display_weight_grams %} · {{ trip_item.display_weight_grams | numero_it }} g/unità{% endif %}
+  </p>
 </div>
 
 {% if frozen %}
-<div class="flash flash-info" style="margin-bottom:16px;">
+<div class="flash flash-info" style="margin-bottom:14px;">
   <i data-lucide="snowflake" class="icon"></i>
   <span>Viaggio concluso: questi dati sono quelli di allora{{ '' if item else ' (l\'oggetto non è più nel catalogo)' }}.</span>
 </div>
 {% endif %}
 
-<div class="stack-sm" style="margin-bottom:20px;">
-  <div class="flex-between">
-    <span class="text-sm text-muted">Stato in questo viaggio</span>
-    <span class="status-pill status-pill--{{ trip_item.status | status_color }}">
-      {{ trip_item.status_label }}
-    </span>
-  </div>
-  {% if trip_item.target_qty is not none %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Obiettivo per questo viaggio</span>
-    <span style="font-weight:600;">{{ trip_item.target_qty }}</span>
-  </div>
-  {% endif %}
-  {% if trip_item.has_variants %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Totale modelli specificati</span>
-    <span style="font-weight:700;">{{ trip_item.variants_total_qty }}</span>
-  </div>
-  {% else %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Nelle valigie (somma)</span>
-    <span style="font-weight:700;">{{ trip_item.total_qty }}</span>
-  </div>
-  {% endif %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Già posseduta</span>
-    <span style="font-weight:600;">{{ trip_item.owned_qty }}</span>
-  </div>
-  {% if trip_item.missing_qty > 0 %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Da acquistare</span>
-    <span style="font-weight:700; color:var(--red);">{{ trip_item.missing_qty }}</span>
-  </div>
-  {% endif %}
-  {% if trip_item.has_variants %}
-  {% set modelli = trip_item.variant_summary() %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Peso totale (modelli specificati)</span>
-    <span style="font-weight:600;">
-      {%- set ns = namespace(peso=0) -%}
-      {%- for v in modelli -%}
-        {%- set ns.peso = ns.peso + (v.weight_grams or 0) * v.quantity -%}
-      {%- endfor -%}
-      {{ ns.peso | numero_it }} g
-    </span>
-  </div>
-  {% for v in modelli %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">{{ v.description }}</span>
-    <span style="font-weight:600;">{{ v.quantity }}{{ ' (' ~ (v.weight_grams | numero_it) ~ ' g/unità)' if v.weight_grams }}</span>
-  </div>
-  {% endfor %}
-  {% else %}
-  {% if trip_item.display_weight_grams %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">Peso totale (nelle valigie)</span>
-    <span style="font-weight:600;">{{ (trip_item.display_weight_grams * trip_item.total_qty) | numero_it }} g</span>
-  </div>
-  {% endif %}
-  {% for q in trip_item.quantities %}
-  {% if q.trip_luggage and q.trip_luggage.luggage %}
-  <div class="flex-between">
-    <span class="text-sm text-muted">{{ q.trip_luggage.luggage.display_name }}</span>
-    <span style="font-weight:600;">{{ q.quantity }}</span>
-  </div>
-  {% endif %}
-  {% endfor %}
-  {% endif %}
+{# Riepilogo del viaggio: una riga di "pillole" invece di dieci righe
+   etichetta/valore. #}
+<div class="panel-summary">
+  <span class="status-pill status-pill--{{ trip_item.status | status_color }}">{{ trip_item.status_label }}</span>
+  {% if trip_item.target_qty is not none %}<span class="panel-chip">Obiettivo <strong>{{ trip_item.target_qty }}</strong></span>{% endif %}
+  <span class="panel-chip">Pronti <strong>{{ trip_item.total_ready_qty }}</strong></span>
+  <span class="panel-chip">Ne hai <strong>{{ trip_item.owned_qty }}</strong></span>
+  {% if trip_item.missing_qty > 0 %}<span class="panel-chip panel-chip--red">Da comprare <strong>{{ trip_item.missing_qty }}</strong></span>{% endif %}
 </div>
+{% if trip_item.has_variants %}
+<ul class="panel-breakdown">
+  {% for v in trip_item.variant_summary() %}
+  <li><span>{{ v.description }}</span><strong>{{ v.quantity }}</strong></li>
+  {% endfor %}
+</ul>
+{% else %}
+<ul class="panel-breakdown">
+  {% for q in trip_item.quantities %}{% if q.trip_luggage and q.trip_luggage.luggage and q.quantity %}
+  <li><span>{{ q.trip_luggage.luggage.display_name }}</span><strong>{{ q.quantity }}</strong></li>
+  {% endif %}{% endfor %}
+</ul>
+{% endif %}
+{% if auto_info %}<p class="hint" style="margin:6px 0 0;"><i data-lucide="wand-2" class="icon icon-12"></i> {{ auto_info }}</p>{% endif %}
 
-{% if auto_info %}
-<div class="flash flash-info" style="margin-bottom:20px;">
-  <i data-lucide="wand-2" class="icon"></i>
-  <span>{{ auto_info }}</span>
+{% if editable %}
+<form id="item-edit-form" class="panel-item-form" data-panel-item-form novalidate autocomplete="off" enctype="multipart/form-data"
+      method="post" action="{{ url_for('trips.item_detail_panel', trip_id=trip.id, trip_item_id=trip_item.id) }}">
+  {{ form.hidden_tag() }}
+  {% for e in errors %}<p class="form-errors">{{ e }}</p>{% endfor %}
+
+  <section class="panel-section">
+    <div class="form-row">
+      <label class="field-label" for="nota-viaggio">Nota per questo viaggio</label>
+      <textarea id="nota-viaggio" name="nota_viaggio" rows="2" maxlength="2000" placeholder="Es. portare solo se piove…">{{ request.form.get('nota_viaggio', trip_item.note or '') if request.method == 'POST' else (trip_item.note or '') }}</textarea>
+    </div>
+    {% if trip_item.missing_qty > 0 and collaborators %}
+    {% set chosen = (request.form.get('acquirente') | int(0)) if request.method == 'POST' else (trip_item.assigned_buyer_id or 0) %}
+    <div class="form-row">
+      <label class="field-label" for="acquirente">Chi compra quello che manca</label>
+      <select id="acquirente" name="acquirente">
+        <option value="" {{ 'selected' if not chosen }}>Io</option>
+        {% for collab in collaborators %}
+        <option value="{{ collab.id }}" {{ 'selected' if chosen == collab.id }}>{{ collab.display_name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+  </section>
+
+  <h4 class="panel-section-title">L'oggetto, in tutti i viaggi</h4>
+  {{ item_editor(form, item, variant_rows, next_variant_key, blank_variant_row) }}
+
+  <div class="item-save-bar item-save-bar--panel">
+    <button type="submit" class="btn btn-primary" data-panel-save>Salva</button>
+    <button type="button" class="btn btn-ghost" data-detail-close>Annulla</button>
+  </div>
+</form>
+{% else %}
+{% if trip_item.note %}
+<div class="form-row" style="margin-top:14px;">
+  <label class="field-label">Nota per questo viaggio</label>
+  <p class="text-sm" style="margin:0;">{{ trip_item.note }}</p>
 </div>
 {% endif %}
-
-{% if trip_item.missing_qty > 0 and collaborators %}
-<div class="form-row" style="margin-bottom:20px;">
-  <label>Assegna l'acquisto a</label>
-  <select data-reassign-buyer="{{ trip_item.id }}">
-    <option value="" {{ 'selected' if not trip_item.assigned_buyer_id }}>Io</option>
-    {% for collab in collaborators %}
-    <option value="{{ collab.id }}" {{ 'selected' if trip_item.assigned_buyer_id == collab.id }}>{{ collab.display_name }}</option>
-    {% endfor %}
-  </select>
-  <p class="hint">Comparirà nella sua sezione della lista della spesa condivisa di questo viaggio.</p>
-</div>
-{% endif %}
-
-<div class="form-row" style="margin-bottom:20px;">
-  <label>Nota per questo viaggio</label>
-  <textarea data-note-field rows="3" placeholder="Es. portare solo se piove…">{{ trip_item.note }}</textarea>
-  <div class="flex-between">
-    <span class="text-sm text-muted" data-note-feedback></span>
-    <button type="button" class="btn btn-ghost btn-sm" data-save-note data-trip-item-id="{{ trip_item.id }}">
-      <i data-lucide="save" class="icon"></i> Salva nota
-    </button>
-  </div>
-</div>
-
 {% if item and item.notes %}
-<div class="form-row" style="margin-bottom:20px;">
-  <label>Note generali sull'oggetto</label>
+<div class="form-row" style="margin-top:10px;">
+  <label class="field-label">Note sull'oggetto</label>
   <p class="text-sm" style="margin:0;">{{ item.notes }}</p>
 </div>
 {% endif %}
-
-{% if history %}
-<div class="form-row" style="margin-bottom:20px;">
-  <label>Nei tuoi altri viaggi</label>
-  <table class="simple-table">
-    {% for h in history %}
-    <tr>
-      <td>{{ h.trip.destination }}</td>
-      <td class="text-muted">{{ h.trip.start_date | data_it }}</td>
-      <td style="text-align:right;">{{ h.total_qty }} pz</td>
-    </tr>
-    {% endfor %}
-  </table>
-</div>
 {% endif %}
 
-{% if item %}
-<a href="{{ url_for('catalog.item_detail', item_id=item.id, da_viaggio=trip.id) }}" class="btn btn-ghost btn-sm" style="width:100%; justify-content:center;">
-  <i data-lucide="settings-2" class="icon"></i> Vai alle impostazioni dell'oggetto
-</a>
+{% if history %}
+<h4 class="panel-section-title">Nei tuoi altri viaggi</h4>
+<ul class="item-history">
+  {% for h in history %}
+  <li>
+    <span class="item-history-trip">{{ h.trip.destination }}</span>
+    <span class="item-history-dates text-muted">{{ h.trip.start_date.strftime('%d/%m/%Y') }}<br>{{ h.trip.end_date.strftime('%d/%m/%Y') }}</span>
+    <span class="item-history-qty">{{ h.total_qty }}</span>
+  </li>
+  {% endfor %}
+</ul>
 {% endif %}
 
 {% if not frozen %}
-{# Il messaggio passa da tojson: il nome dell'oggetto è testo libero, e
-   scritto a mano dentro confirm('...') un apostrofo nel nome rompeva
-   (o riscriveva) il JavaScript dell'attributo. #}
-<form method="post" action="{{ url_for('trips.reset_trip_item', trip_id=trip.id, trip_item_id=trip_item.id) }}"
-      style="margin-top:8px;"
-      onsubmit="return confirm({{ ('Azzerare le quantità di "' ~ trip_item.display_name ~ '" in valigia, nei modelli e indossato per QUESTO viaggio? L\'obiettivo e "da comprare" restano invariati.') | tojson | forceescape }});">
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <button type="submit" class="btn btn-ghost btn-sm" style="width:100%; justify-content:center; color:var(--red);">
-    <i data-lucide="rotate-ccw" class="icon"></i> Azzera questo oggetto per il viaggio
-  </button>
-</form>
+<div class="panel-more">
+  {% if item and editable %}
+  <a href="{{ url_for('catalog.item_detail', item_id=item.id, da_viaggio=trip.id) }}" class="btn btn-ghost btn-sm" title="Duplica, archivia o elimina">
+    <i data-lucide="package" class="icon"></i> Duplica, archivia, elimina
+  </a>
+  {% endif %}
+  {# Il messaggio passa da tojson: il nome dell'oggetto è testo libero, e
+     scritto a mano dentro confirm('...') un apostrofo nel nome rompeva
+     (o riscriveva) il JavaScript dell'attributo. #}
+  <form method="post" action="{{ url_for('trips.reset_trip_item', trip_id=trip.id, trip_item_id=trip_item.id) }}"
+        onsubmit="return confirm({{ ('Azzerare le quantità di "' ~ trip_item.display_name ~ '" in valigia, nei modelli e indossato per QUESTO viaggio? L\'obiettivo e "da comprare" restano invariati.') | tojson | forceescape }});">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-ghost btn-sm" style="color:var(--red);">
+      <i data-lucide="rotate-ccw" class="icon"></i> Azzera in questo viaggio
+    </button>
+  </form>
+</div>
 {% endif %}

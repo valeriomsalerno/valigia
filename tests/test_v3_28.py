@@ -110,7 +110,7 @@ def test_archiviare_toglie_l_oggetto_solo_dai_viaggi_in_programma(app):
         ids = {"phone": phone.id, "past": past.id, "ongoing": ongoing.id, "upcoming": upcoming.id}
 
     page = client.get(f"/catalogo/oggetti/{ids['phone']}").data.decode("utf-8")
-    assert "verrà tolto\ndal viaggio in programma che lo contiene" in page
+    assert "lascia il viaggio in programma che lo contiene" in page
     resp = client.post(f"/catalogo/oggetti/{ids['phone']}/archivia", follow_redirects=True)
     assert "tolto da 1 viaggio in programma" in resp.data.decode("utf-8")
 
@@ -213,7 +213,7 @@ def test_foto_da_internet_non_riuscita_non_perde_l_oggetto(app, data_dir, monkey
                        data=_new_item_form(category_id, photo_url="https://example.org/x.jpg"), follow_redirects=True)
     html = resp.data.decode("utf-8")
     assert "aggiunto al catalogo" in html and "Il sito della foto non risponde" in html
-    assert "Modifica &#34;Camicie&#34;" in html or 'Modifica "Camicie"' in html   # resta sull'oggetto per riprovare
+    assert "<h1>Camicie</h1>" in html   # resta sull'oggetto per riprovare
     with app.app_context():
         assert Item.query.filter_by(name="Camicie").one().has_photo is False
 

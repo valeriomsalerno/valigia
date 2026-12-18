@@ -8,47 +8,39 @@ completa e `CONTEXT.md` per lo stato tecnico dettagliato del progetto.
 
 ---
 
-## v3.31.0 — 18 dicembre 2026 — Contatori riconoscibili, avvisi spiegati, trascinamento che scorre
+## v3.32.0 — 18 dicembre 2026 — Un solo modulo per l'oggetto, elenchi compatti
 
 Nessuna modifica al database. Per tornare indietro: etichetta
-`stabile-3.30.0`.
+`stabile-3.31.0`.
 
-### Ogni contatore dice di quale valigia è
+### Tutto l'oggetto in una schermata
 
-Sul telefono ogni contatore ha in piccolo, sopra il numero, il simbolo
-della sua colonna: il bersaglio per l'obiettivo, il simbolo della valigia
-(quello scelto in Impostazioni → Catalogo per cabina, stiva e zaino) e
-l'omino per indosso. Gli stessi simboli sono accanto ai nomi delle
-colonne in cima alla categoria.
+La pagina dell'oggetto e il pannello (i) del viaggio mostrano lo stesso
+modulo, con tutto in vista: foto, nome, categoria, icona, quantità nei
+nuovi viaggi (il numero compare accanto solo quando serve), valigia
+prevista, peso, note e modelli. Un solo "Salva", sempre in fondo allo
+schermo.
 
-I nomi delle colonne ora restano davvero fermi in cima mentre scorri: nella
-3.30.0 scorrevano via con la pagina.
+- Nel pannello (i) si salvano insieme la nota del viaggio, chi lo compra
+  e l'oggetto. Se c'è un errore il pannello resta aperto con quanto hai
+  scritto.
+- Nella pagina dell'oggetto Duplica, Archivia, Elimina e lo storico nei
+  viaggi stanno sotto, in "Altro". "Salva e avanti" passa al successivo.
+- I modelli hanno i nomi delle colonne (Modello, Peso, Ne hai) sopra la
+  prima riga.
 
-### Lo stato sempre sotto il nome
+### Elenchi compatti sul telefono
 
-"In valigia", "Da preparare" e gli altri stati stanno sempre sotto il
-nome, in piccolo, anche quando ci sarebbero stati accanto.
+Catalogo, valigie e categorie occupano due righe per elemento invece di
+una scheda per ogni campo: un oggetto del catalogo passa da circa 190 a
+65 pixel. I valori mancanti non si scrivono più come lineette. Sul
+computer non cambia niente.
 
-### Gli avvisi si spiegano al tocco
+### Lista del viaggio
 
-- Il triangolo accanto al carrello dice quanti ne hai tra valigie e
-  indosso e qual è l'obiettivo.
-- Il triangolino su un contatore dice in quale valigia andrebbe
-  l'oggetto.
-
-Prima la spiegazione compariva solo passando con il mouse, quindi mai
-sul telefono.
-
-### Trascinare scorre la pagina
-
-Trascinando un oggetto vicino al bordo alto o basso dello schermo, la
-pagina scorre da sola, più veloce quanto più sei vicino al bordo. Si
-ferma all'inizio e alla fine della categoria. Vale per il viaggio, il
-catalogo, le categorie e le tappe del calendario.
-
-### L'angolo della barra colorata
-
-La barra del colore della categoria, a sinistra delle liste, finiva a
-punta negli angoli arrotondati, con il bordo chiaro che le girava
-intorno. Ora segue l'angolo, nel viaggio e nel catalogo, sul telefono e
-sul computer.
+- I nomi delle colonne non restano più fermi in cima: bastano i simboli
+  nei contatori.
+- L'avviso si apre solo dal segnale accanto al carrello, anche quando
+  l'oggetto è in una valigia diversa da quella prevista; il triangolino
+  sopra il + del contatore non c'è più.
+- Trascinando una riga, iOS non seleziona più il testo.

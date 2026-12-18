@@ -212,3 +212,76 @@ def save_photos(item: Item, item_file, item_url: str, remove_item_photo: bool,
                f'di "{variant.description}"')
     db.session.commit()
     return problems
+
+
+# ---------------------------------------------------------------------------
+# Un oggetto intero, dal modulo: usato dalla pagina del catalogo e dal
+# pannello (i) del viaggio (v3.32.0), che mostrano lo stesso editor
+# (catalog/_item_editor.html) e devono salvare allo stesso modo.
+# ---------------------------------------------------------------------------
+def populate_choices(form, owner_id: int) -> None:
+    """Le categorie dell'utente nella tendina, nell'ordine del catalogo."""
+    from app.models import Category
+    form.category_id.choices = [
+        (c.id, c.name)
+        for c in Category.query.filter_by(owner_id=owner_id).order_by(Category.sort_order, Category.name).all()
+    ]
+
+
+def end_of_category(owner_id: int, category_id: int) -> int:
+    """La posizione in fondo a una categoria (un oggetto nuovo o spostato va lì)."""
+    return Item.query.filter_by(owner_id=owner_id, category_id=category_id).count()
+
+
+@dataclass
+class SaveResult:
+    item: Item
+    is_new: bool
+    problems: list[str]
+
+
+def save_item(item: Item | None, form, rows: list[VariantRow], owner, request_form, request_files) -> SaveResult:
+    """
+    Salva campi, modelli e foto di un oggetto già validato (form e righe
+    senza errori). Un oggetto nuovo entra anche nei viaggi dell'utente;
+    uno spostato in un'altra categoria va in fondo al suo nuovo ordine
+    (lo si sposta solo da qui, mai trascinando).
+    """
+    from app.models import Trip
+    from app.utils import sync_trip_items
+
+    is_new = item is None
+    if is_new:
+        item = Item(owner_id=owner.id, sort_order=end_of_category(owner.id, form.category_id.data))
+        apply_item_fields(item, form)
+        db.session.add(item)
+        db.session.flush()
+    elif apply_item_fields(item, form):
+        item.sort_order = end_of_category(owner.id, item.category_id)
+    alive = apply_variant_rows(item, rows)
+    db.session.commit()
+
+    problems = save_photos(
+        item, request_files.get("photo_file"), request_form.get("photo_url", ""),
+        request_form.get("togli_foto") == "1", alive,
+    )
+    if is_new:
+        for trip in Trip.query.filter_by(owner_id=owner.id).all():
+            sync_trip_items(trip, owner)
+    return SaveResult(item=item, is_new=is_new, problems=problems)
+
+
+def editor_context(item: Item | None, rows: list[VariantRow]) -> dict:
+    """
+    Quello che il template dell'editor vuole oltre al modulo: le righe
+    "Modelli" (più una vuota per un oggetto nuovo), il numero della
+    prossima riga e lo stampo per quelle aggiunte dal browser.
+    """
+    if item is None and not any(r.is_new for r in rows):
+        rows = rows + [VariantRow(key="0")]
+    next_key = max([int(r.key) for r in rows if r.is_new] + [-1]) + 1
+    return {
+        "variant_rows": rows,
+        "next_variant_key": next_key,
+        "blank_variant_row": VariantRow(key="__i__"),
+    }

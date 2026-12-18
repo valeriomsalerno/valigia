@@ -224,6 +224,8 @@ function applyMismatchWarning(stepper, isMismatched, message) {
     stepper.title = baseTitle;
     if (flag) flag.remove();
   }
+  const row = stepper.closest(".item-row");
+  if (row) row.dataset.mismatch = row.querySelector(".qty-stepper.has-mismatch") ? "true" : "false";
 }
 
 function initQuantitySteppers() {
@@ -314,10 +316,6 @@ function initWornStepper() {
   });
 }
 
-/** Sul telefono le righe "Non necessario" mostrano solo il nome (vedi
-    .row-expand-btn in style.css). "Imposta" apre i contatori di quella
-    riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
-    a zero, i pulsanti sparirebbero sotto il dito. */
 /** Simboli delle valigie per le righe del viaggio (vedi
     data-luggage-symbols in workspace.html): ogni utente sceglie il suo
     per tipologia, quindi non possono essere già nel foglio dei disegni.
@@ -349,34 +347,40 @@ function initLuggageSymbols() {
   });
 }
 
-/** Gli avvisi (triangolo accanto al carrello, triangolino su un
-    contatore) avevano solo un title, che sul telefono non compare mai:
-    al tocco ora dicono a cosa si riferiscono. */
+/** Il segnale accanto al carrello: al tocco dice a cosa si riferisce
+    (prima c'era solo un title, che sul telefono non compare mai). Copre
+    i due avvisi della riga: oltre l'obiettivo e valigia diversa da
+    quella prevista (sul telefono il triangolino sul contatore non c'è:
+    copriva il +; la casella resta colorata d'ambra). */
 function initWarningExplain() {
-  const say = (text) => { if (window.showToast) window.showToast(text, "info"); };
   document.addEventListener("click", (e) => {
-    const overflow = e.target.closest("[data-overflow-explain]");
-    if (overflow) {
-      const row = overflow.closest(".item-row");
-      if (!row) return;
-      const num = (input) => Number(input && input.value) || 0;
+    const btn = e.target.closest("[data-overflow-explain]");
+    if (!btn) return;
+    const row = btn.closest(".item-row");
+    if (!row) return;
+    const num = (input) => Number(input && input.value) || 0;
+    const parts = [];
+    if (row.dataset.overflow === "true") {
       const target = num(row.querySelector(".qty-stepper--target input"));
       const packed = Array.from(row.querySelectorAll(".qty-groups .qty-stepper:not(.qty-stepper--target) input"))
         .reduce((sum, input) => sum + num(input), 0);
-      say(`${row.dataset.itemName}: tra valigie e indosso ne hai ${packed}, l'obiettivo è ${target}. È solo un avviso.`);
-      return;
+      parts.push(`tra valigie e indosso ne hai ${packed}, l'obiettivo è ${target}`);
     }
-    const flag = e.target.closest(".mismatch-flag");
-    if (flag) {
-      e.preventDefault();
-      const stepper = flag.closest(".qty-stepper");
-      const title = stepper ? stepper.title : "";
-      const reason = title.includes("attenzione: ") ? title.split("attenzione: ").pop() : title;
-      say(reason ? `Attenzione: ${reason}.` : "Valigia diversa da quella prevista per questo oggetto.");
-    }
+    row.querySelectorAll(".qty-stepper.has-mismatch").forEach((stepper) => {
+      const title = stepper.title || "";
+      const label = stepper.querySelector(".qty-label")?.textContent.trim() || "una valigia";
+      const reason = title.includes("attenzione: ") ? title.split("attenzione: ").pop().replace(`${row.dataset.itemName} `, "") : "";
+      parts.push(`è in ${label}, ma ${reason || "la valigia prevista è un'altra"}`);
+    });
+    if (!parts.length) return;
+    if (window.showToast) window.showToast(`${row.dataset.itemName}: ${parts.join("; ")}.`, "info");
   });
 }
 
+/** Sul telefono le righe "Non necessario" mostrano solo il nome (vedi
+    .row-expand-btn in style.css). "Imposta" apre i contatori di quella
+    riga e li lascia aperti: se si chiudessero quando l'obiettivo torna
+    a zero, i pulsanti sparirebbero sotto il dito. */
 function initRowExpand() {
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-row-expand]");
@@ -448,48 +452,48 @@ function initDetailPanel() {
 
     fetch(`/viaggi/${tripId}/dettaglio/${tripItemId}`)
       .then((res) => (res.ok ? res.text() : Promise.reject()))
-      .then((html) => {
-        inner.innerHTML = html;
-        if (window.lucide) window.lucide.createIcons();
-      })
+      .then(fillPanel)
       .catch(() => {
         inner.innerHTML = '<p class="text-muted">Non è stato possibile caricare i dettagli. Riprova.</p>';
       });
   });
 
-  inner.addEventListener("click", (e) => {
-    const saveBtn = e.target.closest("[data-save-note]");
-    if (!saveBtn) return;
-    const tripItemId = saveBtn.dataset.tripItemId;
-    const textarea = inner.querySelector("[data-note-field]");
-    const feedback = inner.querySelector("[data-note-feedback]");
+  function fillPanel(html) {
+    inner.innerHTML = html;
+    if (window.lucide) window.lucide.createIcons();
+    if (window.initItemEditor) window.initItemEditor(inner);
+  }
 
-    apiFetch("/api/nota", {
-      method: "POST",
-      body: JSON.stringify({ trip_item_id: Number(tripItemId), note: textarea.value }),
-    }).then((payload) => {
-      if (feedback) {
-        feedback.textContent = payload.ok ? "Nota salvata." : "Errore nel salvataggio.";
-        setTimeout(() => (feedback.textContent = ""), 2500);
-      }
-    });
-  });
-
-  inner.addEventListener("change", (e) => {
-    const select = e.target.closest("[data-reassign-buyer]");
-    if (!select) return;
-    apiFetch("/api/assegna-acquisto", {
-      method: "POST",
-      body: JSON.stringify({
-        trip_item_id: Number(select.dataset.reassignBuyer),
-        assigned_buyer_id: select.value || null,
-      }),
-    }).then((payload) => {
-      if (!payload.ok) {
-        showToast(payload.error || "Riassegnazione non riuscita: riprova.");
+  // "Salva" del pannello (v3.32.0): nota del viaggio, chi compra e tutto
+  // l'oggetto (campi, modelli, foto) in una sola richiesta. Il token di
+  // sicurezza viaggia nell'intestazione (apiFetch), non nel modulo: se
+  // la pagina è aperta da tanto quello del modulo è scaduto, e il
+  // rinnovo automatico di apiFetch aggiorna solo l'intestazione.
+  inner.addEventListener("submit", (e) => {
+    const form = e.target.closest("[data-panel-item-form]");
+    if (!form) return;
+    e.preventDefault();
+    const button = form.querySelector("[data-panel-save]");
+    if (button) { button.disabled = true; button.textContent = "Salvataggio…"; }
+    const data = new FormData(form);
+    data.delete("csrf_token");
+    apiFetch(form.action, { method: "POST", body: data }).then((payload) => {
+      if (payload && payload.ok) {
+        // La riga può cambiare in tutto (nome, foto, categoria, modelli
+        // al posto delle quantità): si ricarica la lista, che torna nello
+        // stesso punto (initWorkspaceScrollRestore) e mostra "salvato".
+        closePanel();
+        window.location.reload();
         return;
       }
-      refreshShoppingPanel();
+      if (payload && payload.html) {
+        fillPanel(payload.html);
+        inner.querySelector(".form-errors")?.scrollIntoView({ block: "center" });
+      } else if (button) {
+        button.disabled = false;
+        button.textContent = "Salva";
+      }
+      showToast((payload && payload.error) || "Salvataggio non riuscito: riprova.");
     });
   });
 }
@@ -1089,6 +1093,7 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
       document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("pointercancel", onPointerUp);
       stopAutoScroll();
+      document.body.classList.remove("is-reordering");
 
       container.insertBefore(dragRow, placeholder);
       placeholder.remove();
@@ -1104,6 +1109,10 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
     };
 
     container.querySelectorAll(handleSelector).forEach((handle) => {
+      // Su iOS la selezione del testo e il menu "Copia" partono dal
+      // touchstart, non dal pointerdown: fermarli qui (passive: false,
+      // altrimenti preventDefault viene ignorato).
+      handle.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
       handle.addEventListener("pointerdown", (e) => {
         const row = handle.closest(rowSelector);
         if (!row) return;
@@ -1112,6 +1121,8 @@ function initDragReorder(containerSelector, rowSelector, handleSelector, onDrop)
         dragRow = row;
         pointerId = e.pointerId;
         grabOffset = e.clientY - row.getBoundingClientRect().top;
+        document.body.classList.add("is-reordering");
+        if (window.getSelection) window.getSelection().removeAllRanges();
         lastY = e.clientY;
         row.dataset.dragShift = "0";
 

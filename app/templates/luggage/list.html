@@ -13,7 +13,7 @@
 </div>
 
 {% if items %}
-<div class="toolbar">
+<div class="toolbar toolbar--columns-only">
   <button type="button" class="btn btn-ghost btn-sm" data-column-edit-toggle title="Regola a mano la larghezza delle colonne">
     <i data-lucide="columns-3" class="icon"></i> Modifica tabella
   </button>
@@ -31,7 +31,7 @@
 </div>
 {% else %}
 <div class="card" style="padding:0;">
-  <table class="simple-table luggage-table responsive-stack" data-resizable-table="luggage-list">
+  <table class="simple-table luggage-table responsive-stack compact-rows" data-resizable-table="luggage-list">
     {% set saved_widths = current_user.get_column_widths('luggage-list') %}
     <thead>
       <tr>
@@ -46,17 +46,17 @@
     <tbody>
       {% for item in items %}
       <tr>
-        <td class="text-muted" data-label="Marca">
+        <td class="text-muted cell-brand{{ ' is-empty' if not item.brand and not item.is_default_for_new_trip }}" data-label="Marca">
           {{ item.brand or "—" }}
           {% if item.is_default_for_new_trip %}<i data-lucide="star" class="icon" style="width:13px;height:13px;color:var(--brass-600); vertical-align:middle;" title="Attiva automaticamente sui nuovi viaggi"></i>{% endif %}
         </td>
-        <td style="font-weight:600;" data-label="Nome / modello">{{ item.name }}</td>
-        <td data-label="Tipologia">
+        <td class="cell-name" style="font-weight:600;" data-label="Nome / modello">{{ item.name }}</td>
+        <td class="cell-type" data-label="Tipologia">
           <span class="status-pill status-pill--tutti">{{ item.tipologia | capitalize }}</span>
         </td>
-        <td data-label="Peso a vuoto">{{ item.weight_kg | numero_it }}{{ ' kg' if item.weight_kg }}</td>
-        <td data-label="Capacità">{{ item.capacity_liters | numero_it }}{{ ' L' if item.capacity_liters }}</td>
-        <td style="text-align:right; white-space:nowrap;">
+        <td class="cell-weight{{ ' is-empty' if not item.weight_kg }}" data-label="Peso a vuoto">{{ item.weight_kg | numero_it }}{{ ' kg' if item.weight_kg }}</td>
+        <td class="cell-cap{{ ' is-empty' if not item.capacity_liters }}" data-label="Capacità">{{ item.capacity_liters | numero_it }}{{ ' L' if item.capacity_liters }}</td>
+        <td class="cell-act" style="text-align:right; white-space:nowrap;">
           <a href="{{ url_for('luggage.edit_luggage', luggage_id=item.id) }}" class="btn btn-ghost btn-sm">
             <i data-lucide="pencil" class="icon"></i>
           </a>

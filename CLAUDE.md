@@ -62,9 +62,15 @@ node tests/manual_js_checks/verify_stepper_and_offline_queue.js
   una pagina fissa o al campo `ritorno` scritto dalla pagina, con
   `app.access.return_target`; ogni destinazione che arriva dal browser
   (`next`, `ritorno`) passa da `app.access.safe_redirect_target`.
-- **Pagina oggetto**: un solo modulo, salvato da `catalog/editor.py`;
-  le foto passano da `catalog/photos.py` e negli indirizzi si usa
-  `item.photo_src()` / `variant.photo_src()` (con la versione).
+- **Modulo dell'oggetto**: uno solo, `catalog/_item_editor.html`, usato
+  dalla pagina del catalogo e dal pannello (i) del viaggio; si salva con
+  `catalog/editor.py::save_item`. Le foto passano da `catalog/photos.py`
+  e negli indirizzi si usa `item.photo_src()` / `variant.photo_src()`
+  (con la versione). Un modulo inviato dal JS va con `apiFetch` e un
+  `FormData` (senza il campo `csrf_token`: il token è nell'intestazione).
+- **Elenchi sul telefono**: una tabella nuova con `responsive-stack`
+  vuole anche `compact-rows` e una classe `cell-…` per cella, con il suo
+  posto in `grid-template-areas` (style.css, "Elenchi compatti").
 - **Jinja**: non chiamare `items`, `keys` o `values` le chiavi di un
   dizionario passato a un template.
 

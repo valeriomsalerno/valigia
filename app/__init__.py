@@ -461,7 +461,11 @@ def _register_api_friendly_auth_errors(app: Flask) -> None:
     from flask_wtf.csrf import CSRFError
 
     def _wants_json() -> bool:
-        return request.path.startswith("/api/") or request.is_json
+        # Anche un modulo con file inviato da window.apiFetch (il pannello
+        # (i) del viaggio, v3.32.0): non è JSON e non è sotto /api/, ma
+        # chi lo manda legge solo JSON. apiFetch lo dice con Accept.
+        accept = request.headers.get("Accept", "")
+        return request.path.startswith("/api/") or request.is_json or accept.startswith("application/json")
 
     @app.errorhandler(CSRFError)
     def _csrf_error(error):

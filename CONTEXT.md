@@ -5,7 +5,7 @@
 > nuova conversazione: leggilo TUTTO prima di scrivere codice. Contiene le
 > decisioni già prese e il perché, non solo l'elenco delle funzionalità.
 
-**Versione corrente: v3.31.0** (rilasciata 18 dicembre 2026). Changelog
+**Versione corrente: v3.32.0** (rilasciata 18 dicembre 2026). Changelog
 completo in `CHANGELOG.md`; versioni precedenti in `changelog/`.
 
 ---
@@ -634,6 +634,54 @@ tabella. I pulsanti su/giù (`initCatalogItemReordering`) evitano questo
 rischio, funzionano identicamente sia nel layout a tabella (desktop)
 sia in quello a schede (`responsive-stack`, mobile) senza bisogno di
 alcun adattamento per il touch.
+
+## 4.70. Un solo editor dell'oggetto, elenchi compatti (v3.32.0)
+
+Ritorno indietro: `stabile-3.31.0`. Nessuna migrazione.
+
+Segnalazione: le impostazioni di un oggetto erano "un'accozzaglia senza
+molto senso", con troppi clic e sottomenù; gli altri elenchi dovevano
+diventare compatti come quello del viaggio.
+
+**Un solo editor.** `catalog/_item_editor.html` (macro `item_editor`) è
+l'unico modulo dell'oggetto: foto, nome, categoria, icona, regola di
+quantità con il numero accanto (`data-rule-select`, i campi non pertinenti
+nascosti da `syncRule` in item_page.js), valigia prevista, peso, note,
+modelli. Lo usano la pagina del catalogo e il pannello (i) del viaggio.
+Il salvataggio è `editor.save_item(...)` (crea o aggiorna, sposta in fondo
+se cambia categoria, modelli, foto, `sync_trip_items` per i nuovi);
+`editor.editor_context` prepara le righe dei modelli. Barra "Salva"
+fissa in fondo (`.item-save-bar`, sticky con `safe-area-inset-bottom`).
+Duplica, archivia, elimina e lo storico stanno in "Altro", sotto.
+
+**Pannello (i).** `trips.item_detail_panel` accetta POST: nota del
+viaggio, acquirente e oggetto insieme. Il pannello invia con
+`apiFetch(form.action, {body: FormData})`: `apiFetch` riconosce FormData
+(niente Content-Type) e manda sempre `Accept: application/json`; il
+token CSRF viaggia solo nell'intestazione (il campo si toglie dal
+FormData). Risposta `{"ok": true}` → ricarica la lista; con errori
+`{"ok": false, "html"}` → il pannello si ridisegna con quanto scritto.
+Rifiuta (403) se l'oggetto non è tuo o il viaggio è concluso.
+`_wants_json` guarda anche `Accept`: un token scaduto o una sessione
+chiusa rispondono in JSON invece di una pagina HTML che il JS non sa
+leggere.
+
+**Elenchi compatti.** Catalogo, valigie e categorie hanno
+`compact-rows` accanto a `responsive-stack` e una classe `cell-…` per
+cella: sotto i 680px ogni riga è una griglia a due righe
+(`grid-template-areas`), le celle vuote (`is-empty`) non si mostrano e
+"Modifica tabella" sparisce (sul telefono non ci sono colonne). Un
+oggetto del catalogo passa da ~190px a ~65px, una categoria da ~250px a
+~85px. Sul computer resta la tabella. Il trascinamento funziona anche
+sulle righe a griglia (provato con Chromium).
+
+**Viaggio.** I nomi delle colonne non sono più fissi in cima (bastano i
+simboli nei contatori); il triangolino sul contatore non si mostra più
+sul telefono, perché copriva il + (l'avviso si apre solo dal segnale
+accanto al carrello, che compare anche per la valigia diversa:
+`data-mismatch` sulla riga). Trascinando, `touchstart` con
+`preventDefault` sulla maniglia e `body.is-reordering` (niente
+selezione, niente menu) impediscono a iOS di selezionare il testo.
 
 ## 4.69. Simboli nei contatori, avvisi al tocco, scorrimento nel trascinamento (v3.31.0)
 

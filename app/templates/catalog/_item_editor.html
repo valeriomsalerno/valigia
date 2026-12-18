@@ -1,0 +1,90 @@
+{#
+  L'editor di un oggetto (v3.32.0): UNA schermata con tutto quello che
+  si può cambiare di un oggetto, usata in due posti che prima non si
+  parlavano:
+  - la pagina dell'oggetto nel catalogo (catalog/item_detail.html);
+  - il pannello (i) nella lista del viaggio (trips/_item_detail_panel.html),
+    che prima mostrava solo numeri e un link "Vai alle impostazioni
+    dell'oggetto" verso l'altra pagina (segnalato: "troppi click,
+    troppi sottomenù inutili").
+  Si salva in un colpo solo (app/catalog/editor.py::save_item); il
+  comportamento (foto, modelli, regola) è in static/js/item_page.js.
+  Il <form id="item-edit-form"> lo apre e chiude chi include l'editor.
+#}
+{% from "catalog/_item_page_macros.html" import photo_slot, variant_row %}
+
+{% macro field_errors(field) %}{% for e in field.errors %}<p class="form-errors">{{ e }}</p>{% endfor %}{% endmacro %}
+
+{% macro item_editor(form, item, variant_rows, next_variant_key, blank_variant_row) %}
+{% set rule_labels = {'manual': 'A mano', 'fixed': 'Sempre lo stesso numero', 'per_day': 'In base ai giorni'} %}
+<div class="item-editor" data-item-editor>
+  <div class="item-editor-top">
+    {{ photo_slot('photo_file', 'photo_url', request.form.get('photo_url', '') if request.method == 'POST' else '',
+                  current_src=(item.photo_src() if item and item.has_photo else ''),
+                  remove_name=('togli_foto' if item else ''), placeholder_icon=(item.icon if item else form.icon.data or ''),
+                  removed=(request.method == 'POST' and request.form.get('togli_foto') == '1')) }}
+    <div class="item-editor-name form-row">
+      <label class="field-label" for="{{ form.name.id }}">Nome</label>
+      {{ form.name(placeholder="Es. Passaporto", autocomplete="off", autocorrect="off", autocapitalize="off", spellcheck="false") }}
+      {{ field_errors(form.name) }}
+      <label class="field-label" for="{{ form.category_id.id }}">Categoria</label>
+      {{ form.category_id(autocomplete="off") }}
+      {# Accanto alla foto perché ne fa le veci quando non c'è. #}
+      <label class="field-label" for="{{ form.icon.id }}">Icona senza foto</label>
+      {{ form.icon(placeholder="Es. shirt o un'emoji", autocomplete="off", autocapitalize="none", spellcheck="false",
+                   title="Nome di un'icona da lucide.dev oppure un'emoji") }}
+    </div>
+  </div>
+
+  <div class="item-editor-grid">
+    <div class="form-row item-editor-rule" data-rule-row>
+      <label class="field-label" for="{{ form.quantity_rule.id }}">Quantità nei nuovi viaggi</label>
+      <div class="item-editor-inline">
+        <select id="{{ form.quantity_rule.id }}" name="{{ form.quantity_rule.name }}" data-rule-select autocomplete="off">
+          {% for value, _ in form.quantity_rule.choices %}
+          <option value="{{ value }}" {{ 'selected' if form.quantity_rule.data == value }}>{{ rule_labels.get(value, value) }}</option>
+          {% endfor %}
+        </select>
+        <span class="item-editor-rule-field" data-rule="fixed">
+          {{ form.fixed_qty(min=0, max=999, inputmode="numeric", autocomplete="off", **{"aria-label": "Quanti, sempre"}) }}
+        </span>
+        <span class="item-editor-rule-field" data-rule="per_day">
+          <span class="text-sm text-muted">giorni +</span>
+          {{ form.per_day_extra(min=0, max=99, inputmode="numeric", autocomplete="off", **{"aria-label": "Di scorta, oltre ai giorni"}) }}
+        </span>
+      </div>
+      {{ field_errors(form.fixed_qty) }}{{ field_errors(form.per_day_extra) }}
+    </div>
+
+    <div class="form-row">
+      <label class="field-label" for="{{ form.default_luggage_type.id }}">Valigia prevista</label>
+      {{ form.default_luggage_type(autocomplete="off", title="Se finisce in un'altra valigia ricevi solo un avviso") }}
+    </div>
+
+    <div class="form-row">
+      <label class="field-label" for="{{ form.weight_grams.id }}">Peso di una unità (g)</label>
+      {{ form.weight_grams(placeholder="Es. 350,5", inputmode="decimal", autocomplete="off") }}
+      {{ field_errors(form.weight_grams) }}
+    </div>
+
+    <div class="form-row item-editor-wide">
+      <label class="field-label" for="{{ form.notes.id }}">Note per tutti i viaggi</label>
+      {{ form.notes(rows=2, placeholder="Es. caricabatterie nella tasca laterale", autocomplete="off") }}
+    </div>
+  </div>
+
+  <section class="item-editor-variants" id="modelli">
+    <div class="flex-between">
+      <h3 class="item-editor-section-title">Modelli <span class="text-sm text-muted">facoltativi</span></h3>
+      <button type="button" class="btn btn-ghost btn-sm" data-add-variant-row>
+        <i data-lucide="plus" class="icon"></i> Aggiungi
+      </button>
+    </div>
+    <p class="hint">Varianti con peso e foto propri (es. camicia bianca, azzurra): nei viaggi scegli quale porti. Il loro peso prende il posto di quello sopra.</p>
+    <div data-new-variant-list data-next-key="{{ next_variant_key }}">
+      {% for row in variant_rows %}{{ variant_row(row) }}{% endfor %}
+    </div>
+    <template data-new-variant-template>{{ variant_row(blank_variant_row) }}</template>
+  </section>
+</div>
+{% endmacro %}
