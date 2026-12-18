@@ -307,11 +307,9 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
        nel frattempo archiviato (bug reale segnalato: restavano lì
        per sempre, anche una volta archiviati) — solo se il viaggio non
        è ancora iniziato (v3.28.0);
-    3. riallinea l'ordine di TUTTI gli oggetti del viaggio a quello
-       attuale del catalogo (un oggetto riordinato nel Catalogo DOPO
-       essere stato aggiunto al viaggio restava nella vecchia
-       posizione finché non lo si trascinava a mano anche qui — bug
-       reale segnalato).
+    L'ordine non lo tocca più (v3.29.0): riordinare il catalogo lo porta
+    già subito nei viaggi aperti (api/routes.py::reorder_items), e qui
+    avrebbe solo cancellato l'ordine scelto a mano per questo viaggio.
 
     Tocca SOLO i TripItem di `user` (mai quelli di altri collaboratori
     dello stesso viaggio, che restano indipendenti — vedi il docstring
@@ -319,7 +317,7 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
     conferma mostrato all'utente.
     """
     if trip.is_frozen:
-        return {"added": 0, "removed": 0, "reordered": 0}
+        return {"added": 0, "removed": 0}
 
     ids_before = {
         ti.item_id for ti in TripItem.query.filter_by(trip_id=trip.id, user_id=user.id).all()
@@ -333,7 +331,6 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
     added = len({ti.item_id for ti in trip_items} - ids_before)
 
     removed = 0
-    still_present = []
     for ti in trip_items:
         if ti.item is None:
             # Riga rimasta da quando il viaggio era concluso (oggetto poi
@@ -344,17 +341,9 @@ def resync_trip_with_catalog(trip: Trip, user: User) -> dict:
         if ti.item.archived and trip.is_upcoming:
             db.session.delete(ti)
             removed += 1
-        else:
-            still_present.append(ti)
-
-    reordered = 0
-    for ti in still_present:
-        if ti.sort_order != ti.item.sort_order:
-            ti.sort_order = ti.item.sort_order
-            reordered += 1
 
     db.session.commit()
-    return {"added": added, "removed": removed, "reordered": reordered}
+    return {"added": added, "removed": removed}
 
 
 def ensure_default_trip_luggages(trip: Trip, user: User) -> None:

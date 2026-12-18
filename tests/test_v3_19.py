@@ -347,7 +347,8 @@ def test_eliminare_un_modello_non_cancella_cosa_avevi_portato_in_un_viaggio_conc
         _conclude(trip)
         item_id, variant_id, ti_id, trip_id = item.id, variant.id, ti.id, trip.id
 
-    resp = client.post(f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/elimina", follow_redirects=True)
+    from tests.item_page import save_item_page
+    resp = save_item_page(client, app, item_id, variants={variant_id: {"elimina": "1"}})
     assert resp.status_code == 200
 
     with app.app_context():
@@ -530,7 +531,11 @@ def test_il_campo_ritorno_non_finisce_in_un_link_se_non_e_interno(app):
         db.session.commit()
         url = f"/catalogo/oggetti/{item.id}/modelli/{variant.id}/modifica"
 
-    html = client.get(url + "?ritorno=javascript:alert(document.cookie)").data.decode("utf-8")
+    # v3.29.0: la pagina "Modifica modello" non c'è più, il vecchio
+    # indirizzo porta alla pagina dell'oggetto e il "ritorno" non arriva mai in pagina.
+    resp = client.get(url + "?ritorno=javascript:alert(document.cookie)")
+    assert resp.status_code == 302 and resp.headers["Location"].endswith("#modelli")
+    html = client.get(url + "?ritorno=javascript:alert(document.cookie)", follow_redirects=True).data.decode("utf-8")
     assert "javascript:alert" not in html
 
 
@@ -547,11 +552,8 @@ def test_le_foto_si_vedono_solo_se_si_condivide_un_viaggio_col_proprietario(app,
         item = _new_item(admin, "Macchina fotografica")
         item_id = item.id
 
-    resp = client.post(
-        f"/catalogo/oggetti/{item_id}/foto/carica",
-        data={"photo_file": (io.BytesIO(b"\xff\xd8\xff\xe0finta-jpeg"), "foto.jpg")},
-        content_type="multipart/form-data", follow_redirects=True,
-    )
+    from tests.item_page import save_item_page
+    resp = save_item_page(client, app, item_id, files={"photo_file": (io.BytesIO(b"\xff\xd8\xff\xe0finta-jpeg"), "foto.jpg")})
     assert resp.status_code == 200
     assert (data_dir / "item-photos" / f"item_{item_id}.jpg").exists()
 
@@ -947,7 +949,8 @@ def test_il_calendario_di_un_viaggio_concluso_resta_leggibile_e_non_si_modifica(
     trip_id, camicie_id, variant_id, giacca_id, ti_giacca_id, tl_id = ids
 
     # Dopo il rientro: il modello viene eliminato e la giacca rinominata, poi eliminata.
-    client.post(f"/catalogo/oggetti/{camicie_id}/modelli/{variant_id}/elimina", follow_redirects=True)
+    from tests.item_page import save_item_page
+    save_item_page(client, app, camicie_id, variants={variant_id: {"elimina": "1"}})
     with app.app_context():
         giacca = db.session.get(Item, giacca_id)
         giacca.name, giacca.archived = "Giacca nuova", True

@@ -349,7 +349,7 @@ def test_recompute_updates_target_only_never_luggage_quantity(app):
         assert ti.total_qty == 2    # INVARIATO: mai toccato dal ricalcolo
 
 
-def test_resync_trip_with_catalog_adds_reorders_and_removes_archived(app):
+def test_resync_trip_with_catalog_adds_and_removes_archived(app):
     """
     Richiesta esplicita: il pulsante "Ricalcola" deve, oltre al
     ricalcolo delle quantità (già coperto dal test precedente),
@@ -397,16 +397,18 @@ def test_resync_trip_with_catalog_adds_reorders_and_removes_archived(app):
         db.session.commit()
 
         result = resync_trip_with_catalog(trip, admin)
-        assert result == {"added": 1, "removed": 1, "reordered": 1}
+        assert result == {"added": 1, "removed": 1}
 
         assert TripItem.query.filter_by(trip_id=trip.id, item_id=b_id).first() is None  # rimosso
         ti_c = TripItem.query.filter_by(trip_id=trip.id, item_id=c_id).first()
         assert ti_c is not None and ti_c.sort_order == 1  # aggiunto, ordine del catalogo
+        # v3.29.0: "Ricalcola" non tocca più l'ordine (quello scelto per il
+        # viaggio resta; il catalogo lo porta già da sé quando lo si riordina).
         ti_a_refreshed = TripItem.query.filter_by(trip_id=trip.id, item_id=a_id).first()
-        assert ti_a_refreshed.sort_order == 5  # riallineato
+        assert ti_a_refreshed.sort_order == 0
 
         # Richiamarlo di nuovo non cambia più nulla (idempotente).
-        assert resync_trip_with_catalog(trip, admin) == {"added": 0, "removed": 0, "reordered": 0}
+        assert resync_trip_with_catalog(trip, admin) == {"added": 0, "removed": 0}
 
 
 def test_resync_trip_with_catalog_only_touches_own_trip_items(app):
@@ -707,9 +709,9 @@ def test_reorder_items_persists_within_category(app):
         db.session.refresh(i1)
         db.session.refresh(i2)
         db.session.refresh(i3)
-        assert i3.sort_order == 0
-        assert i1.sort_order == 1
-        assert i2.sort_order == 2
+        # Posti relativi: nella categoria ci sono anche altri oggetti, che
+        # restano dove sono (v3.29.0).
+        assert i3.sort_order < i1.sort_order < i2.sort_order
 
 
 def test_reorder_items_rejects_mixed_categories(app):
@@ -1519,13 +1521,12 @@ def test_add_edit_delete_item_variant(app):
         follow_redirects=True,
     )
 
-    resp = client.post(
-        f"/catalogo/oggetti/{item_id}/modelli",
-        data={"description": "Jeans blu scuro", "weight_grams": "450", "owned_qty": "3"},
-        follow_redirects=True,
-    )
+    # v3.29.0: i modelli si scrivono nella pagina dell'oggetto e si
+    # salvano col suo unico pulsante.
+    from tests.item_page import save_item_page
+    resp = save_item_page(client, app, item_id, new_variants=[{"descrizione": "Jeans blu scuro", "peso": "450", "posseduti": "3"}])
     assert resp.status_code == 200
-    assert "Jeans blu scuro" in resp.data.decode("utf-8")
+    assert "Jeans blu scuro" in client.get(f"/catalogo/oggetti/{item_id}").data.decode("utf-8")
 
     with app.app_context():
         item = Item.query.get(item_id)
@@ -1535,14 +1536,12 @@ def test_add_edit_delete_item_variant(app):
         assert variant.weight_grams == 450
         assert variant.owned_qty == 3
 
-    resp = client.post(
-        f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/modifica",
-        data={"description": "Jeans blu scurissimo", "weight_grams": "460", "owned_qty": "2"},
-        follow_redirects=True,
-    )
-    assert "Jeans blu scurissimo" in resp.data.decode("utf-8")
+    save_item_page(client, app, item_id, variants={variant_id: {"descrizione": "Jeans blu scurissimo", "peso": "460", "posseduti": "2"}})
+    with app.app_context():
+        variant = ItemVariant.query.get(variant_id)
+        assert (variant.description, variant.weight_grams, variant.owned_qty) == ("Jeans blu scurissimo", 460, 2)
 
-    resp = client.post(f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/elimina", follow_redirects=True)
+    resp = save_item_page(client, app, item_id, variants={variant_id: {"elimina": "1"}})
     assert resp.status_code == 200
     with app.app_context():
         assert ItemVariant.query.get(variant_id) is None
@@ -1753,8 +1752,7 @@ def test_catalog_reorder_endpoint_changes_item_sort_order(app):
     assert resp.get_json()["ok"] is True
 
     with app.app_context():
-        assert Item.query.get(b_id).sort_order == 0
-        assert Item.query.get(a_id).sort_order == 1
+        assert Item.query.get(b_id).sort_order < Item.query.get(a_id).sort_order
 
 
 def test_category_reorder_endpoint_changes_sort_order_and_is_reflected_everywhere(app):
@@ -2693,14 +2691,9 @@ def test_item_photo_upload_serve_and_delete(app, tmp_path, monkeypatch):
     import io
     fake_image = io.BytesIO(b"\xff\xd8\xff\xe0" + b"0" * 100)  # intestazione JPEG minima + riempimento
 
-    resp = client.post(
-        f"/catalogo/oggetti/{item_id}/foto/carica",
-        data={"photo_file": (fake_image, "foto.jpg")},
-        content_type="multipart/form-data",
-        follow_redirects=True,
-    )
+    from tests.item_page import save_item_page
+    resp = save_item_page(client, app, item_id, files={"photo_file": (fake_image, "foto.jpg")})
     assert resp.status_code == 200
-    assert "Foto caricata" in resp.data.decode("utf-8")
 
     with app.app_context():
         assert Item.query.get(item_id).has_photo is True
@@ -2710,16 +2703,12 @@ def test_item_photo_upload_serve_and_delete(app, tmp_path, monkeypatch):
     assert resp2.data.startswith(b"\xff\xd8\xff\xe0")
 
     # Un formato non consentito viene rifiutato con un messaggio chiaro, non un errore del server.
-    resp3 = client.post(
-        f"/catalogo/oggetti/{item_id}/foto/carica",
-        data={"photo_file": (io.BytesIO(b"contenuto qualsiasi"), "documento.pdf")},
-        content_type="multipart/form-data",
-        follow_redirects=True,
-    )
+    resp3 = save_item_page(client, app, item_id, files={"photo_file": (io.BytesIO(b"contenuto qualsiasi"), "documento.pdf")})
     assert "Formato non supportato" in resp3.data.decode("utf-8")
+    with app.app_context():
+        assert Item.query.get(item_id).has_photo is True  # la foto di prima resta
 
-    resp4 = client.post(f"/catalogo/oggetti/{item_id}/foto/rimuovi", follow_redirects=True)
-    assert "Foto rimossa" in resp4.data.decode("utf-8")
+    save_item_page(client, app, item_id, fields={"togli_foto": "1"})
     with app.app_context():
         assert Item.query.get(item_id).has_photo is False
     assert client.get(f"/catalogo/oggetti/{item_id}/foto").status_code == 404
@@ -2749,19 +2738,14 @@ def test_variant_photo_upload_and_cleanup_on_delete(app, tmp_path, monkeypatch):
 
     import io
     fake_image = io.BytesIO(b"\xff\xd8\xff\xe0" + b"0" * 100)
-    resp = client.post(
-        f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/foto/carica",
-        data={"photo_file": (fake_image, "modello.jpg")},
-        content_type="multipart/form-data",
-        follow_redirects=True,
-    )
-    assert "Foto caricata" in resp.data.decode("utf-8")
+    from tests.item_page import save_item_page
+    save_item_page(client, app, item_id, variants={variant_id: {"foto": (fake_image, "modello.jpg")}})
 
     photo_dir = tmp_path / "item-photos"
     assert len(list(photo_dir.glob(f"variant_{variant_id}.*"))) == 1
 
     # Eliminando il MODELLO, il file sparisce dal disco (non solo dal database).
-    resp2 = client.post(f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/elimina", follow_redirects=True)
+    resp2 = save_item_page(client, app, item_id, variants={variant_id: {"elimina": "1"}})
     assert resp2.status_code == 200
     assert len(list(photo_dir.glob(f"variant_{variant_id}.*"))) == 0
 
@@ -2808,13 +2792,8 @@ def test_variant_photo_appears_in_trip_workspace_modal_data(app, tmp_path, monke
 
     import io
     fake_image = io.BytesIO(b"\xff\xd8\xff\xe0" + b"0" * 100)
-    resp = client.post(
-        f"/catalogo/oggetti/{item_id}/modelli/{variant_id}/foto/carica",
-        data={"photo_file": (fake_image, "modello.jpg")},
-        content_type="multipart/form-data",
-        follow_redirects=True,
-    )
-    assert "Foto caricata" in resp.data.decode("utf-8")
+    from tests.item_page import save_item_page
+    save_item_page(client, app, item_id, variants={variant_id: {"foto": (fake_image, "modello.jpg")}})
 
     workspace_resp = client.get(f"/viaggi/{trip_id}")
     assert workspace_resp.status_code == 200
@@ -3012,7 +2991,10 @@ def test_item_page_save_returns_to_catalog_anchored_to_item_row(app):
     assert f'href="/catalogo/oggetti#item-{item_id}"' in html
     assert "Torna al catalogo" in html
     assert "Torna al viaggio" not in html
-    assert 'name="ritorno"' not in html  # il vecchio meccanismo non esiste più
+    # Il vecchio "ritorno" portato a mano non esiste più: resta solo quello
+    # di "Archivia" (v3.29.0), che riporta su questa stessa pagina.
+    assert html.count('name="ritorno"') == 1
+    assert f'name="ritorno" value="/catalogo/oggetti/{item_id}"' in html
 
     resp2 = client.post(f"/catalogo/oggetti/{item_id}", data={
         "item_title": "Oggetto ritorno catalogo", "category_id": str(cat_id), "quantity_rule": "manual",
@@ -3186,7 +3168,7 @@ def test_item_page_save_buttons_duplicated_at_top_and_name_field_not_autofillabl
     html = client.get(f"/catalogo/oggetti/{item_id}").data.decode("utf-8")
 
     # (1) pulsanti duplicati in alto, collegati allo stesso modulo.
-    assert html.count('form="item-edit-form"') == 2  # Salva oggetto + Salva e vai al successivo, in alto
+    assert html.count('type="submit" form="item-edit-form"') == 2  # Salva oggetto + Salva e vai al successivo, in alto
     assert html.count(">Salva oggetto<") == 1  # il pulsante in fondo è un <input type="submit"> di WTForms
     assert html.count('value="Salva oggetto"') == 1
     assert html.count(">Annulla<") == 2  # uno in alto, uno in fondo
@@ -3283,7 +3265,7 @@ def test_item_icon_shown_when_no_photo_in_catalog_and_trip_workspace(app):
     row_end = html_with_photo.index("</tr>", idx)
     row_html = html_with_photo[idx:row_end]
     assert "data-lucide=\"sun\"" not in row_html
-    assert f'src="/catalogo/oggetti/{item_id}/foto"' in row_html
+    assert f'src="/catalogo/oggetti/{item_id}/foto?v=0&amp;mini=1"' in row_html
 
 
 def test_lucide_icon_name_test_distinguishes_icon_names_from_emoji(app):

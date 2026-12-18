@@ -369,34 +369,59 @@ def update_note():
 @login_required
 def reorder_items():
     """
-    Riordina manualmente (trascinamento) gli oggetti di UNA categoria del
-    proprio catalogo. Spostare un oggetto in un'ALTRA categoria resta
-    possibile solo dal Catalogo, non da qui.
+    Riordina (trascinamento) gli oggetti di UNA categoria del proprio
+    catalogo, e porta subito il nuovo ordine nei viaggi non ancora
+    conclusi (v3.29.0). Prima l'ordine del catalogo arrivava solo nei
+    viaggi creati dopo, o premendo "Ricalcola" (segnalato: "non viene
+    aggiornato se li ordino dal catalogo"). Riordinare DENTRO un viaggio
+    resta invece una cosa di quel viaggio soltanto (riordina-oggetti-viaggio).
+
+    L'elenco può essere una parte della categoria (la lista degli
+    archiviati, per esempio): quegli oggetti si scambiano tra loro i
+    posti che già occupavano, gli altri restano dove sono.
     """
-    from app.models import Item
+    from app.models import Item, Trip, TripItem
 
     data = request.get_json(silent=True) or {}
     item_ids = data.get("item_ids")
     if not isinstance(item_ids, list) or not item_ids:
         return jsonify({"ok": False, "error": "Elenco non valido."}), 400
-
     try:
         item_ids = [int(i) for i in item_ids]
     except (TypeError, ValueError):
         return jsonify({"ok": False, "error": "Elenco non valido."}), 400
+    if len(set(item_ids)) != len(item_ids):
+        return jsonify({"ok": False, "error": "Elenco non valido."}), 400
 
-    items = Item.query.filter(Item.id.in_(item_ids), Item.owner_id == current_user.id).all()
-    items_by_id = {i.id: i for i in items}
-    if len(items_by_id) != len(set(item_ids)):
+    moved = Item.query.filter(Item.id.in_(item_ids), Item.owner_id == current_user.id).all()
+    if len(moved) != len(item_ids):
         return jsonify({"ok": False, "error": "Alcuni oggetti non sono più validi: ricarica la pagina."}), 400
-
-    # Si riordina solo ALL'INTERNO di una categoria: tutti gli oggetti
-    # dell'elenco devono già appartenere alla stessa.
-    if len({i.category_id for i in items_by_id.values()}) != 1:
+    # Si riordina solo ALL'INTERNO di una categoria.
+    categories = {i.category_id for i in moved}
+    if len(categories) != 1:
         return jsonify({"ok": False, "error": "Gli oggetti non appartengono alla stessa categoria."}), 400
 
-    for order, item_id in enumerate(item_ids):
-        items_by_id[item_id].sort_order = order
+    whole = (
+        Item.query.filter_by(owner_id=current_user.id, category_id=categories.pop())
+        .order_by(Item.sort_order, Item.name).all()
+    )
+    wanted = iter(item_ids)
+    moving = set(item_ids)
+    by_id = {i.id: i for i in whole}
+    new_order = [by_id[next(wanted)] if i.id in moving else i for i in whole]
+    for position, item in enumerate(new_order):
+        item.sort_order = position
+
+    # Nei viaggi aperti le righe di questi oggetti prendono il nuovo ordine.
+    positions = {i.id: i.sort_order for i in whole}
+    open_rows = (
+        TripItem.query.join(Trip, TripItem.trip_id == Trip.id)
+        .filter(TripItem.user_id == current_user.id, TripItem.item_id.in_(list(positions)),
+                Trip.frozen_at.is_(None))
+        .all()
+    )
+    for ti in open_rows:
+        ti.sort_order = positions[ti.item_id]
     db.session.commit()
     return jsonify({"ok": True})
 

@@ -1600,7 +1600,7 @@ function initWorkspaceScrollRestore() {
  * chiave per-viaggio invece che per-URL, perché "Torna al viaggio"
  * ignora deliberatamente eventuali filtri nell'URL di partenza — qui
  * invece la chiave è l'URL completo, perché il server (vedi
- * catalog/routes.py::_resolve_navigation_context) fa sempre tornare
+ * catalog/routes.py::_return_url) fa sempre tornare
  * l'utente ESATTAMENTE all'URL di partenza, querystring inclusa).
  */
 function initGenericScrollRestore() {

@@ -1,22 +1,20 @@
 /* =============================================================================
-   Pagina di un oggetto del catalogo (v3.28.0)
+   Pagina di un oggetto del catalogo (v3.28.0, un solo "Salva" dalla v3.29.0)
    =============================================================================
-   1. Riquadri foto da riempire prima di salvare (pagina Nuovo oggetto):
-      file dal telefono, foto trovata online, foto incollata.
-   2. Righe "Modelli" da aggiungere e togliere nella pagina Nuovo oggetto.
-   3. La finestra "Cerca una foto online" (catalog/_photo_picker.html),
-      in due modi:
-      - "submit" (oggetto o modello già salvato): la foto scelta parte
-        subito verso il server, che la scarica e la conserva;
-      - "fill" (oggetto nuovo): la scelta resta nel riquadro e parte col
-        resto del modulo, premendo "Salva oggetto".
+   Tutto quello che si cambia nella pagina parte insieme premendo "Salva
+   oggetto" (vedi app/catalog/editor.py):
+   1. riquadri foto (oggetto e modelli): file dal telefono, foto trovata
+      online, foto incollata, oppure "togli la foto";
+   2. righe "Modelli": aggiungere righe nuove, togliere un modello (quello
+      già salvato viene solo segnato, e si può annullare);
+   3. la finestra "Cerca una foto online" (catalog/_photo_picker.html):
+      la foto scelta resta nel riquadro e parte col resto del modulo.
    ============================================================================= */
 (function () {
-  const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || "";
   const refreshIcons = () => { if (window.lucide) window.lucide.createIcons(); };
 
   /* ---------------------------------------------------------------------------
-     Riquadri foto (modo "fill")
+     Riquadri foto
      --------------------------------------------------------------------------- */
   function slotShow(slot, src) {
     const preview = slot.querySelector("[data-photo-slot-preview]");
@@ -37,9 +35,17 @@
     if (clear) clear.style.display = src ? "" : "none";
   }
 
+  // Il campo "togli la foto" esiste solo per una foto già salvata: a "1"
+  // la toglie al salvataggio, e si azzera appena se ne sceglie un'altra.
+  function slotMarkRemoved(slot, removed) {
+    const flag = slot.querySelector("[data-photo-slot-remove]");
+    if (flag) flag.value = removed ? "1" : "";
+  }
+
   function slotSetUrl(slot, url, thumb) {
     slot.querySelector("[data-photo-slot-file]").value = "";
     slot.querySelector("[data-photo-slot-url]").value = url;
+    slotMarkRemoved(slot, false);
     slotShow(slot, thumb || url);
   }
 
@@ -52,7 +58,15 @@
     }
     slot.querySelector("[data-photo-slot-url]").value = "";
     const chosen = input.files && input.files[0];
+    if (chosen) slotMarkRemoved(slot, false);
     slotShow(slot, chosen ? URL.createObjectURL(chosen) : "");
+  }
+
+  function slotClear(slot) {
+    slot.querySelector("[data-photo-slot-file]").value = "";
+    slot.querySelector("[data-photo-slot-url]").value = "";
+    slotMarkRemoved(slot, true);
+    slotShow(slot, "");
   }
 
   document.addEventListener("click", (e) => {
@@ -62,24 +76,21 @@
       return;
     }
     const clear = e.target.closest("[data-photo-slot-clear]");
-    if (clear) {
-      const slot = clear.closest("[data-photo-slot]");
-      slot.querySelector("[data-photo-slot-file]").value = "";
-      slot.querySelector("[data-photo-slot-url]").value = "";
-      slotShow(slot, "");
-    }
+    if (clear) slotClear(clear.closest("[data-photo-slot]"));
   });
   document.addEventListener("change", (e) => {
     if (e.target.matches("[data-photo-slot-file]")) slotSetFile(e.target.closest("[data-photo-slot]"), null);
   });
 
   /* ---------------------------------------------------------------------------
-     Righe "Modelli" della pagina Nuovo oggetto
+     Righe "Modelli"
      --------------------------------------------------------------------------- */
   const list = document.querySelector("[data-new-variant-list]");
   const template = document.querySelector("[data-new-variant-template]");
   if (list && template) {
-    let next = list.querySelectorAll("[data-new-variant-row]").length;
+    // Il numero della prossima riga nuova: dopo un modulo ripresentato
+    // con errori le righe possono avere numeri sparsi (0, 3...).
+    let next = Number(list.dataset.nextKey || list.querySelectorAll("[data-new-variant-row]").length);
     document.querySelector("[data-add-variant-row]")?.addEventListener("click", () => {
       const html = template.innerHTML.replace(/__i__/g, String(next++));
       list.insertAdjacentHTML("beforeend", html);
@@ -87,19 +98,23 @@
       list.lastElementChild?.querySelector("[data-variant-description]")?.focus();
     });
     list.addEventListener("click", (e) => {
+      const undo = e.target.closest("[data-undo-remove-variant]");
+      if (undo) {
+        const row = undo.closest("[data-new-variant-row]");
+        row.querySelector("[data-variant-delete]").value = "";
+        row.classList.remove("is-removed");
+        return;
+      }
       const remove = e.target.closest("[data-remove-variant-row]");
       if (!remove) return;
       const row = remove.closest("[data-new-variant-row]");
-      // L'ultima riga rimasta si svuota invece di sparire: resta il posto dove scrivere.
-      if (list.querySelectorAll("[data-new-variant-row]").length > 1) {
-        row.remove();
-      } else {
-        row.querySelectorAll("input").forEach((input) => {
-          if (input.type === "number") input.value = "1";
-          else input.value = "";
-        });
-        slotShow(row.querySelector("[data-photo-slot]"), "");
+      if (row.hasAttribute("data-saved-variant")) {
+        // Un modello già salvato si elimina solo premendo "Salva oggetto".
+        row.querySelector("[data-variant-delete]").value = "1";
+        row.classList.add("is-removed");
+        return;
       }
+      row.remove();
     });
   }
 
@@ -119,8 +134,7 @@
   const setStatus = (text) => { status.textContent = text || ""; };
 
   function initialQuery(button) {
-    if (button.dataset.pickerQuery) return button.dataset.pickerQuery.trim();
-    const itemName = document.querySelector('[name="item_title"]')?.value.trim() || "";
+    const itemName = document.querySelector('#item-edit-form [name="item_title"]')?.value.trim() || "";
     const row = button.closest("[data-new-variant-row]");
     const variant = row?.querySelector("[data-variant-description]")?.value.trim() || "";
     return [itemName, variant].filter(Boolean).join(" ");
@@ -171,44 +185,13 @@
       });
   }
 
-  function submitForm(action, fields) {
-    const form = document.createElement("form");
-    form.method = "post";
-    form.action = action;
-    form.style.display = "none";
-    Object.entries(Object.assign({ csrf_token: csrfToken() }, fields)).forEach(([name, value]) => {
-      const input = document.createElement("input");
-      input.type = "hidden";
-      input.name = name;
-      input.value = value;
-      form.appendChild(input);
-    });
-    document.body.appendChild(form);
-    form.submit();
-  }
-
   function useUrl(url, thumb) {
     if (!url) return;
-    if (trigger.dataset.pickerMode === "submit") {
-      setStatus("Scarico la foto…");
-      results.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-      submitForm(trigger.dataset.pickerAction, { indirizzo: url });
-      return;
-    }
     slotSetUrl(trigger.closest("[data-photo-slot]"), url, thumb);
     dialog.close();
   }
 
   function useFile(file) {
-    if (trigger.dataset.pickerMode === "submit") {
-      const input = document.querySelector(trigger.dataset.pickerFileInput);
-      const dt = new DataTransfer();
-      dt.items.add(file);
-      input.files = dt.files;
-      setStatus("Carico la foto…");
-      input.form.requestSubmit();
-      return;
-    }
     slotSetFile(trigger.closest("[data-photo-slot]"), file);
     dialog.close();
   }

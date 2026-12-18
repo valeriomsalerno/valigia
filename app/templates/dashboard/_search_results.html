@@ -35,7 +35,7 @@
     <a class="search-result" href="{{ url_for('catalog.item_detail', item_id=it.id) }}">
       <span class="item-photo-thumb">
         {% if it.has_photo %}
-        <img src="{{ url_for('catalog.item_photo_file', item_id=it.id, mini=1) }}" alt="" loading="lazy">
+        <img src="{{ it.photo_src() }}" alt="" loading="lazy">
         {% elif it.icon %}
         {{ item_icon_or_emoji(it.icon) }}
         {% else %}
